@@ -3,6 +3,7 @@ import {
   type AnalysisCategory,
   type MeasureKind,
 } from '../types/models'
+import { formatDecimal } from './numbers'
 
 export function analysisCategoryLabel(c: AnalysisCategory): string {
   return ANALYSIS_CATEGORIES.find((x) => x.id === c)?.label ?? c
@@ -26,8 +27,10 @@ export function formatAnalysisMeasure(a: {
   valueText?: string
   unit?: string
 }): string {
-  if (a.valueNumber != null && a.unit) return `${a.valueNumber} ${a.unit}`
-  if (a.valueNumber != null) return String(a.valueNumber)
+  if (a.valueNumber != null && Number.isFinite(a.valueNumber)) {
+    const n = formatDecimal(a.valueNumber)
+    return a.unit ? `${n} ${a.unit}` : n
+  }
   if (a.valueText) return a.valueText
   return '—'
 }

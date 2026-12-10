@@ -1,27 +1,39 @@
 import { Link } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
-import { useAuth } from '../contexts/AuthContext'
+import { useAuth } from '../contexts/useAuth'
 import {
-  getCompletion,
   listAnalysesForUser,
+  listCompletionsForUser,
   listDailyPointsRange,
   listTrainingsForUser,
 } from '../services/db'
-import { showAnalysesInOwnNav } from '../types/models'
+import { showAnalysesInOwnNav, type UserProfile } from '../types/models'
 import { analysisCategoryLabel, formatAnalysisMeasure } from '../utils/analysisDisplay'
+import {
+  dailyPointsFor,
+  findCompletion,
+  trainingWeekdaysOf,
+} from '../utils/completions'
+import { dateKeyFromMs, startOfWeekMonday, todayKey } from '../utils/dates'
+import { friendlyError } from '../utils/errors'
 import { RankingSummaryRow } from '../components/RankingSummaryRow'
 
 export function DashboardPage() {
-  const { profile, isManagement, isPreparador } = useAuth()
+  const { profile } = useAuth()
+  return profile ? <Dashboard profile={profile} /> : null
+}
 
-  if (!profile) return null
+function Dashboard({ profile }: { profile: UserProfile }) {
+  const { isManagement, isPreparador } = useAuth()
 
-  const [todayTraining, setTodayTraining] = useState<{
-    id: string
+  const [today, setToday] = useState<{
+    /** Próximo pendente; se tudo foi feito, o primeiro do dia. */
     title: string
-    completed: boolean
-    hasMedia: boolean
+    done: number
+    total: number
+    points: number
   } | null>(null)
+  const [todayLoaded, setTodayLoaded] = useState(false)
   const [todayErr, setTodayErr] = useState<string | null>(null)
 
   const [rankPos, setRankPos] = useState<number | null>(null)
@@ -35,18 +47,13 @@ export function DashboardPage() {
 
   const todayWd = new Date().getDay()
 
-  const weekRange = useMemo(() => {
-    const now = new Date()
-    const d = new Date(now)
-    const day = d.getDay() // 0 dom ... 6 sab
-    const diff = day === 0 ? 6 : day - 1 // segunda como início
-    d.setHours(0, 0, 0, 0)
-    d.setDate(d.getDate() - diff)
-    const pad = (n: number) => String(n).padStart(2, '0')
-    const key = (x: Date) =>
-      `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`
-    return { startDateKey: key(d), endDateKey: key(new Date()) }
-  }, [])
+  const weekRange = useMemo(
+    () => ({
+      startDateKey: dateKeyFromMs(startOfWeekMonday(new Date()).getTime()),
+      endDateKey: todayKey(),
+    }),
+    [],
+  )
 
   useEffect(() => {
     let alive = true
@@ -54,40 +61,38 @@ export function DashboardPage() {
 
     // Treino do dia
     ;(async () => {
-      setTodayErr(null)
       try {
-        const trainings = await listTrainingsForUser(uid)
-        const todays = trainings.filter((t) => {
-          const wds = t.trainingWeekdays?.length ? t.trainingWeekdays : [t.weekday]
-          return wds.includes(todayWd)
-        })
-        if (!todays.length) {
-          if (alive) setTodayTraining(null)
-          return
-        }
-        // Preferir o primeiro pendente
-        const withStatus = await Promise.all(
-          todays.map(async (t) => {
-            const c = await getCompletion(t.id, uid)
-            return {
-              id: t.id,
-              title: t.title,
-              completed: Boolean(c?.completed),
-              hasMedia: (c?.mediaUrls?.length ?? 0) > 0,
-            }
-          }),
+        const [trainings, completions] = await Promise.all([
+          listTrainingsForUser(uid),
+          listCompletionsForUser(uid),
+        ])
+        if (!alive) return
+        const key = todayKey()
+        const todays = trainings.filter((t) =>
+          trainingWeekdaysOf(t).includes(todayWd),
         )
-        withStatus.sort((a, b) => Number(a.completed) - Number(b.completed))
-        if (alive) setTodayTraining(withStatus[0] ?? null)
+        const pending = todays.filter(
+          (t) => !findCompletion(completions, t.id, key)?.completed,
+        )
+        setToday(
+          todays.length
+            ? {
+                title: (pending[0] ?? todays[0]).title,
+                done: todays.length - pending.length,
+                total: todays.length,
+                points: dailyPointsFor(completions, key),
+              }
+            : null,
+        )
+        setTodayLoaded(true)
       } catch (e) {
         if (!alive) return
-        setTodayErr(e instanceof Error ? e.message : 'Erro ao carregar treino do dia.')
+        setTodayErr(friendlyError(e, 'Erro ao carregar treino do dia.'))
       }
     })()
 
     // Ranking (posição + pontos na semana)
     ;(async () => {
-      setRankErr(null)
       try {
         const dps = await listDailyPointsRange(weekRange)
         const map = new Map<string, { name: string; pts: number }>()
@@ -110,13 +115,12 @@ export function DashboardPage() {
         }
       } catch (e) {
         if (!alive) return
-        setRankErr(e instanceof Error ? e.message : 'Erro ao carregar ranking.')
+        setRankErr(friendlyError(e, 'Erro ao carregar ranking.'))
       }
     })()
 
     // Últimas análises
     ;(async () => {
-      setAnalysesErr(null)
       try {
         const list = await listAnalysesForUser(uid)
         const top = list.slice(0, 3).map((a) => ({
@@ -128,7 +132,7 @@ export function DashboardPage() {
         if (alive) setLatestAnalyses(top)
       } catch (e) {
         if (!alive) return
-        setAnalysesErr(e instanceof Error ? e.message : 'Erro ao carregar análises.')
+        setAnalysesErr(friendlyError(e, 'Erro ao carregar análises.'))
       }
     })()
 
@@ -176,28 +180,34 @@ export function DashboardPage() {
         <Link className="card stack dash-card-link" to="/treinos">
           <div className="dash-card-head">
             <h3>Treino do dia</h3>
-            {todayTraining ? (
-              <span className={todayTraining.completed ? 'pill pill-done' : 'pill pill-pending'}>
-                {todayTraining.completed ? 'Feito' : 'A fazer'}
+            {today && (
+              <span
+                className={
+                  today.done === today.total ? 'pill pill-done' : 'pill pill-pending'
+                }
+              >
+                {today.done === today.total
+                  ? 'Feito'
+                  : today.total > 1
+                    ? `${today.done} de ${today.total}`
+                    : 'A fazer'}
               </span>
-            ) : (
-              <span className="pill pill-muted">—</span>
             )}
           </div>
           {todayErr ? (
             <p className="muted small">{todayErr}</p>
-          ) : !todayTraining ? (
+          ) : !todayLoaded ? (
+            <p className="muted small">Carregando…</p>
+          ) : !today ? (
             <p className="muted small">
               Nenhum treino prescrito para hoje. Veja a fila completa em Treinos.
             </p>
           ) : (
             <div className="dash-card-body">
-              <strong>{todayTraining.title}</strong>
+              <strong>{today.title}</strong>
               <div className="muted small">
-                {todayTraining.completed
-                  ? todayTraining.hasMedia
-                    ? 'Pontuação do dia: +10 (com mídia)'
-                    : 'Pontuação do dia: +5'
+                {today.points > 0
+                  ? `Você já garantiu ${today.points} pontos hoje.`
                   : 'Abra para marcar como realizado e anexar evidência.'}
               </div>
             </div>

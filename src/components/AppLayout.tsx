@@ -1,6 +1,8 @@
+import { Suspense } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useAuth } from '../contexts/AuthContext'
+import { useAuth } from '../contexts/useAuth'
 import { showAnalysesInOwnNav } from '../types/models'
+import { NavIcon } from './NavIcon'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `nav-link${isActive ? ' nav-link--active' : ''}`
@@ -43,27 +45,40 @@ export function AppLayout() {
       </header>
 
       <main className="main-scroll">
-        <Outlet />
+        <Suspense
+          fallback={
+            <div className="page-padding muted" aria-busy="true">
+              Carregando…
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
 
       <nav className="bottom-nav" aria-label="Principal">
         <NavLink to="/" end className={linkClass}>
+          <NavIcon name="home" />
           Início
         </NavLink>
         <NavLink to="/treinos" className={linkClass}>
+          <NavIcon name="training" />
           Treinos
         </NavLink>
         {profile && showAnalysesInOwnNav(profile.role) && (
           <NavLink to="/analises" className={linkClass}>
+            <NavIcon name="chart" />
             Análises
           </NavLink>
         )}
         {isManagement && (
           <NavLink to="/atletas" className={linkClass}>
+            <NavIcon name="team" />
             Atletas
           </NavLink>
         )}
         <NavLink to="/perfil" className={linkClass}>
+          <NavIcon name="profile" />
           Perfil
         </NavLink>
       </nav>

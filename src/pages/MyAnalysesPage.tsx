@@ -1,80 +1,35 @@
 import { useEffect, useState } from 'react'
-import { useAuth } from '../contexts/AuthContext'
-import { getProfile, listAnalysesForUser } from '../services/db'
+import { EvolutionChart } from '../components/EvolutionChart'
+import { useAuth } from '../contexts/useAuth'
+import { listAnalysesForUser } from '../services/db'
 import type { PerformanceAnalysis } from '../types/models'
 import {
   analysisCategoryLabel,
   formatAnalysisMeasure,
   measureKindDisplayLabel,
 } from '../utils/analysisDisplay'
+import { friendlyError } from '../utils/errors'
 
 export function MyAnalysesPage() {
-  const { profile, loading: authLoading } = useAuth()
-  const [rows, setRows] = useState<PerformanceAnalysis[]>([])
-  const [authorByUid, setAuthorByUid] = useState<Record<string, string>>({})
-  const [loading, setLoading] = useState(true)
+  const { profile } = useAuth()
+  const uid = profile?.uid
+  const [rows, setRows] = useState<PerformanceAnalysis[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!profile?.uid) {
-      setLoading(false)
-      setRows([])
-      setAuthorByUid({})
-      return
-    }
-
+    if (!uid) return
     let alive = true
-    setLoading(true)
-    setErr(null)
-    const uid = profile.uid
-
     listAnalysesForUser(uid)
-      .then(async (list) => {
-        const creators = [...new Set(list.map((a) => a.createdBy))]
-        const entries = await Promise.all(
-          creators.map(async (id) => {
-            try {
-              const p = await getProfile(id)
-              return [id, p?.displayName ?? 'Equipe técnica'] as const
-            } catch {
-              return [id, 'Equipe técnica'] as const
-            }
-          }),
-        )
-        if (!alive) return
-        setAuthorByUid(Object.fromEntries(entries))
-        setRows(list)
+      .then((list) => {
+        if (alive) setRows(list)
       })
       .catch((e) => {
-        if (!alive) return
-        setErr(e instanceof Error ? e.message : 'Erro ao carregar análises')
-        setRows([])
-        setAuthorByUid({})
+        if (alive) setErr(friendlyError(e, 'Erro ao carregar análises.'))
       })
-      .finally(() => {
-        if (alive) setLoading(false)
-      })
-
     return () => {
       alive = false
     }
-  }, [profile?.uid])
-
-  if (authLoading) {
-    return (
-      <div className="page-padding muted" aria-busy="true">
-        Carregando…
-      </div>
-    )
-  }
-
-  if (!profile) {
-    return (
-      <div className="page-padding">
-        <p className="muted">Não foi possível carregar seu perfil.</p>
-      </div>
-    )
-  }
+  }, [uid])
 
   if (err) {
     return (
@@ -83,15 +38,11 @@ export function MyAnalysesPage() {
         <p className="error-text" role="alert">
           {err}
         </p>
-        <p className="muted small">
-          Confira a conexão e as permissões do Firestore. Se o erro persistir,
-          tente de novo em instantes.
-        </p>
       </div>
     )
   }
 
-  if (loading) {
+  if (!rows) {
     return (
       <div className="page-padding stack-lg" aria-busy="true">
         <h2>Minhas análises</h2>
@@ -105,11 +56,12 @@ export function MyAnalysesPage() {
       <header className="my-analyses-header">
         <h2 className="my-analyses-title">Minhas análises</h2>
         <p className="muted small my-analyses-lead">
-          Cada registro é uma avaliação feita pela equipe técnica. Você pode ter
-          várias análises ao longo do tempo — todas ficam listadas aqui, da
-          mais recente para a mais antiga.
+          Avaliações feitas pela equipe técnica, da mais recente para a mais
+          antiga.
         </p>
       </header>
+
+      <EvolutionChart rows={rows} />
 
       {rows.length === 0 ? (
         <div className="empty-state card">
@@ -139,7 +91,7 @@ export function MyAnalysesPage() {
                 <p className="analysis-athlete-author muted small">
                   Registrado por{' '}
                   <strong className="analysis-athlete-author-name">
-                    {authorByUid[a.createdBy] ?? 'Equipe técnica'}
+                    {a.createdByName ?? 'Equipe técnica'}
                   </strong>
                   {' · '}
                   {measureKindDisplayLabel(a.measureKind)}

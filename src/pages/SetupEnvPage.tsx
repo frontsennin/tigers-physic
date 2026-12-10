@@ -14,8 +14,7 @@ VITE_FIREBASE_STORAGE_BUCKET=
 VITE_FIREBASE_MESSAGING_SENDER_ID=
 VITE_FIREBASE_APP_ID=
 
-# Opcional: primeiro acesso com admin automático
-# VITE_BOOTSTRAP_ADMIN_EMAIL=seu@email.com`}
+# Opcional: primeiro acesso com admin automático`}
       </pre>
       <p className="muted small">
         Ative Email/senha em Authentication e crie o banco Firestore. Depois

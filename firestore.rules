@@ -30,28 +30,47 @@ service cloud.firestore {
         role == 'preparador físico';
     }
 
+    function isManagementRole(role) {
+      return role == 'admin' || role == 'coordenador' || isPreparadorRole(role);
+    }
+
     function isManagement() {
-      return hasMyProfile() && (
-        myRole() == 'admin' ||
-        myRole() == 'coordenador' ||
-        isPreparadorRole(myRole())
-      );
+      return isManagementRole(myRole());
     }
 
     function isPreparador() {
-      return hasMyProfile() && isPreparadorRole(myRole());
+      return isPreparadorRole(myRole());
     }
 
     function isAdmin() {
-      return hasMyProfile() && myRole() == 'admin';
+      return myRole() == 'admin';
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
     }
 
     match /profiles/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isManagement());
-      allow create: if signedIn() && request.auth.uid == uid;
-      function changedKeys() {
-        return request.resource.data.diff(resource.data).affectedKeys();
-      }
+
+      // Todo cadastro nasce como jogador: cargo e objetivos só mudam depois,
+      // por um admin ou preparador.
+      allow create: if signedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.role == 'jogador' &&
+        request.resource.data.email == request.auth.token.get('email', '') &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() <= 120 &&
+        request.resource.data.get('targetWeightKg', null) == null &&
+        request.resource.data.get('targetBodyFatPct', null) == null &&
+        request.resource.data.get('targetLeanMassKg', null) == null &&
+        request.resource.data.keys().hasOnly([
+          'email', 'displayName', 'role', 'sectors',
+          'heightCm', 'weightKg', 'bodyFatPct', 'leanMassKg',
+          'avgSpeed', 'maxSpeed',
+          'targetWeightKg', 'targetBodyFatPct', 'targetLeanMassKg',
+          'createdAt', 'updatedAt'
+        ]);
 
       function isAllowedSelfUpdate() {
         // Jogador pode editar dados pessoais e métricas atuais (não objetivos).
@@ -69,8 +88,12 @@ service cloud.firestore {
       }
 
       function isAllowedPreparadorUpdate() {
-        // Preparador pode editar setores e métricas, incluindo objetivos.
-        return changedKeys().hasOnly([
+        // Preparador edita o próprio perfil e o dos atletas (não o do staff).
+        return (
+          request.auth.uid == uid ||
+          !(resource.data.role is string) ||
+          !isManagementRole(resource.data.role.lower())
+        ) && changedKeys().hasOnly([
           'displayName',
           'sectors',
           'heightCm',
@@ -88,63 +111,90 @@ service cloud.firestore {
 
       allow update: if signedIn() && (
         isAdmin() ||
-        (
-          isPreparador() &&
-          request.resource.data.role == resource.data.role &&
-          request.resource.data.email == resource.data.email
-          && isAllowedPreparadorUpdate()
-        ) ||
-        (
-          request.auth.uid == uid &&
-          request.resource.data.role == resource.data.role &&
-          request.resource.data.email == resource.data.email
-          && isAllowedSelfUpdate()
-        )
+        (isPreparador() && isAllowedPreparadorUpdate()) ||
+        (request.auth.uid == uid && isAllowedSelfUpdate())
       );
+    }
+
+    // Criado pelo preparador; corrigido ou removido por preparador ou admin.
+    // Dono e autoria nunca mudam.
+    function keepsOwnership() {
+      return !changedKeys().hasAny(['userId', 'createdBy', 'createdAt']);
     }
 
     match /analyses/{id} {
       allow read: if signedIn() && (
         resource.data.userId == request.auth.uid || isManagement()
       );
-      allow create: if signedIn() &&
-        isPreparador() &&
+      allow create: if isPreparador() &&
         request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if false;
+      allow update: if (isPreparador() || isAdmin()) && keepsOwnership();
+      allow delete: if isPreparador() || isAdmin();
     }
 
     match /trainings/{id} {
       allow read: if signedIn() && (
         resource.data.userId == request.auth.uid || isManagement()
       );
-      allow create: if signedIn() &&
-        isPreparador() &&
+      allow create: if isPreparador() &&
         request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if false;
+      allow update: if (isPreparador() || isAdmin()) && keepsOwnership();
+      allow delete: if isPreparador() || isAdmin();
     }
 
     match /trainingTemplates/{id} {
-      allow read: if signedIn() && isPreparador() && resource.data.createdBy == request.auth.uid;
-      allow create: if signedIn() &&
-        isPreparador() &&
+      allow read, delete: if isPreparador() &&
+        resource.data.createdBy == request.auth.uid;
+      allow create: if isPreparador() &&
         request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if false;
+      allow update: if isPreparador() &&
+        resource.data.createdBy == request.auth.uid &&
+        keepsOwnership();
     }
 
     match /trainingCompletions/{id} {
       allow read: if signedIn() && (
-        resource.data.userId == request.auth.uid || isManagement()
+        resource == null ||
+        resource.data.userId == request.auth.uid ||
+        isManagement()
       );
-      allow create, update: if signedIn() &&
-        request.resource.data.userId == request.auth.uid;
+
+      // O id pertence ao próprio atleta e o treino foi prescrito para ele.
+      // Com data: {treino}_{atleta}_{yyyy-MM-dd}; sem data: versões antigas.
+      function isOwnCompletion() {
+        let d = request.resource.data;
+        let base = d.trainingId + '_' + request.auth.uid;
+        return d.userId == request.auth.uid &&
+          (id == base || id == base + '_' + d.get('dateKey', '')) &&
+          get(/databases/$(database)/documents/trainings/$(d.trainingId)).data.userId == request.auth.uid;
+      }
+
+      allow create: if signedIn() && isOwnCompletion();
+      allow update: if signedIn() &&
+        resource.data.userId == request.auth.uid &&
+        isOwnCompletion();
     }
 
     match /dailyPoints/{id} {
       allow read: if signedIn();
+
+      // Um documento por atleta por dia, e só enquanto o dia está em curso
+      // (folga para fusos horários).
+      function isCurrentDay(key) {
+        let p = key.split('-');
+        let day = timestamp.date(int(p[0]), int(p[1]), int(p[2]));
+        return request.time > day - duration.value(14, 'h') &&
+          request.time < day + duration.value(38, 'h');
+      }
+
       allow create, update: if signedIn() &&
         request.resource.data.userId == request.auth.uid &&
-        request.resource.data.points in [0, 5, 10];
-      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+        id == request.auth.uid + '_' + request.resource.data.dateKey &&
+        isCurrentDay(request.resource.data.dateKey) &&
+        request.resource.data.points in [5, 10];
+      allow delete: if signedIn() && (
+        resource == null || resource.data.userId == request.auth.uid
+      );
     }
   }
 }

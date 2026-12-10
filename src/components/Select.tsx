@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 export type SelectOption<T extends string> = {
@@ -48,10 +48,7 @@ export function Select<T extends string>({
     [options, value],
   )
 
-  const listId = useMemo(
-    () => `ui-select-${id ?? name ?? 'x'}-${Math.random().toString(36).slice(2)}`,
-    [id, name],
-  )
+  const listId = useId()
 
   useEffect(() => {
     function handleDown(e: MouseEvent) {
@@ -106,15 +103,20 @@ export function Select<T extends string>({
 
   useEffect(() => {
     if (!open) return
-    const idx = Math.max(
-      0,
-      options.findIndex((o) => o.value === value),
-    )
-    setActiveIndex(idx)
     requestAnimationFrame(() => {
       listRef.current?.querySelector<HTMLElement>('[data-active="true"]')?.focus()
     })
-  }, [open, options, value])
+  }, [open])
+
+  function openList() {
+    setActiveIndex(
+      Math.max(
+        0,
+        options.findIndex((o) => o.value === value),
+      ),
+    )
+    setOpen(true)
+  }
 
   function choose(v: T) {
     onChange(v)
@@ -126,12 +128,13 @@ export function Select<T extends string>({
     if (disabled) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
-      setOpen((x) => !x)
+      if (open) setOpen(false)
+      else openList()
       return
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setOpen(true)
+      openList()
       return
     }
   }
@@ -189,7 +192,11 @@ export function Select<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        onClick={() => !disabled && setOpen((x) => !x)}
+        onClick={() => {
+          if (disabled) return
+          if (open) setOpen(false)
+          else openList()
+        }}
         onKeyDown={onTriggerKeyDown}
       >
         <span className="ui-select-value">{selected?.label ?? '—'}</span>

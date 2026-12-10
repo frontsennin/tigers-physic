@@ -7,13 +7,21 @@ import {
   updatePassword,
 } from 'firebase/auth'
 import { useState, type FormEvent } from 'react'
-import { useAuth } from '../contexts/AuthContext'
+import { GoogleGlyph } from '../components/GoogleGlyph'
+import { useAuth } from '../contexts/useAuth'
 import { getFirebaseAuth } from '../lib/firebase'
 import { updateUserMetrics } from '../services/db'
+import { roleLabel, type UserProfile } from '../types/models'
+import { errorCode, friendlyError } from '../utils/errors'
+import { hasInvalidDecimal, parseDecimal } from '../utils/numbers'
 
 export function ProfilePage() {
-  const { profile, user, refreshProfile, isPreparador } = useAuth()
-  if (!profile) return null
+  const { profile } = useAuth()
+  return profile ? <ProfileContent profile={profile} /> : null
+}
+
+function ProfileContent({ profile }: { profile: UserProfile }) {
+  const { user, refreshProfile, isPreparador } = useAuth()
 
   const authUser = user ?? getFirebaseAuth().currentUser
   const providerIds = authUser?.providerData?.map((p) => p.providerId) ?? []
@@ -85,8 +93,7 @@ export function ProfilePage() {
       try {
         await linkWithPopup(authUser, provider)
       } catch (e) {
-        const code =
-          e && typeof e === 'object' && 'code' in e ? String((e as any).code) : ''
+        const code = errorCode(e)
         if (
           code === 'auth/popup-blocked' ||
           code === 'auth/popup-closed-by-user' ||
@@ -102,21 +109,7 @@ export function ProfilePage() {
       setSuccess('Google vinculado com sucesso.')
       await refreshProfile()
     } catch (e) {
-      const code =
-        e && typeof e === 'object' && 'code' in e ? String((e as any).code) : ''
-      if (code === 'auth/credential-already-in-use') {
-        setFailure('Este Google já está vinculado a outra conta.')
-      } else if (code === 'auth/provider-already-linked') {
-        setFailure('Google já está vinculado nesta conta.')
-      } else if (code === 'auth/unauthorized-domain') {
-        setFailure(
-          'Domínio não autorizado no Firebase. Adicione o domínio do Vercel em Authentication → Settings → Authorized domains.',
-        )
-      } else if (e instanceof Error) {
-        setFailure(e.message)
-      } else {
-        setFailure('Não foi possível vincular o Google.')
-      }
+      setFailure(friendlyError(e, 'Não foi possível vincular o Google.'))
     } finally {
       setBusy(false)
     }
@@ -155,57 +148,57 @@ export function ProfilePage() {
       setNewPassword2('')
       setSuccess('Senha atualizada com sucesso.')
     } catch (e) {
-      const code =
-        e && typeof e === 'object' && 'code' in e ? String((e as any).code) : ''
-      if (code === 'auth/wrong-password') {
-        setFailure('Senha atual incorreta.')
-      } else if (code === 'auth/too-many-requests') {
-        setFailure('Muitas tentativas. Aguarde um pouco e tente novamente.')
-      } else if (code === 'auth/requires-recent-login') {
-        setFailure('Por segurança, faça login novamente e tente de novo.')
-      } else if (e instanceof Error) {
-        setFailure(e.message)
-      } else {
-        setFailure('Não foi possível atualizar a senha.')
-      }
+      setFailure(
+        ['auth/wrong-password', 'auth/invalid-credential'].includes(errorCode(e))
+          ? 'Senha atual incorreta.'
+          : friendlyError(e, 'Não foi possível atualizar a senha.'),
+      )
     } finally {
       setBusy(false)
     }
   }
 
-  const parseNumOrNull = (s: string): number | null => {
-    const t = s.trim().replace(',', '.')
-    if (!t) return null
-    const n = Number(t)
-    return Number.isFinite(n) ? n : null
-  }
-
   async function onSaveMetrics(e: FormEvent) {
     e.preventDefault()
-    if (!profile?.uid) return
     setErr(null)
     setOk(null)
+    if (
+      hasInvalidDecimal([
+        heightCm,
+        weightKg,
+        bodyFatPct,
+        leanMassKg,
+        avgSpeed,
+        maxSpeed,
+        targetWeightKg,
+        targetBodyFatPct,
+        targetLeanMassKg,
+      ])
+    ) {
+      setFailure('Há um valor inválido. Use apenas números, ex.: 84,5.')
+      return
+    }
     setMetricsBusy(true)
     try {
       await updateUserMetrics(profile.uid, {
-        heightCm: parseNumOrNull(heightCm),
-        weightKg: parseNumOrNull(weightKg),
-        bodyFatPct: parseNumOrNull(bodyFatPct),
-        leanMassKg: parseNumOrNull(leanMassKg),
-        avgSpeed: parseNumOrNull(avgSpeed),
-        maxSpeed: parseNumOrNull(maxSpeed),
+        heightCm: parseDecimal(heightCm),
+        weightKg: parseDecimal(weightKg),
+        bodyFatPct: parseDecimal(bodyFatPct),
+        leanMassKg: parseDecimal(leanMassKg),
+        avgSpeed: parseDecimal(avgSpeed),
+        maxSpeed: parseDecimal(maxSpeed),
         ...(isPreparador
           ? {
-              targetWeightKg: parseNumOrNull(targetWeightKg),
-              targetBodyFatPct: parseNumOrNull(targetBodyFatPct),
-              targetLeanMassKg: parseNumOrNull(targetLeanMassKg),
+              targetWeightKg: parseDecimal(targetWeightKg),
+              targetBodyFatPct: parseDecimal(targetBodyFatPct),
+              targetLeanMassKg: parseDecimal(targetLeanMassKg),
             }
           : {}),
       })
       await refreshProfile()
       setSuccess('Informações físicas atualizadas.')
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : 'Erro ao salvar informações.')
+      setFailure(friendlyError(e, 'Erro ao salvar informações.'))
     } finally {
       setMetricsBusy(false)
     }
@@ -214,6 +207,14 @@ export function ProfilePage() {
   return (
     <div className="page-padding stack-lg">
       <h2>Perfil</h2>
+      {(err || ok) && (
+        <p
+          className={err ? 'flash error-text' : 'flash'}
+          role={err ? 'alert' : 'status'}
+        >
+          {err ?? ok}
+        </p>
+      )}
       <div className="card stack">
         <p>
           <strong>Nome:</strong> {profile.displayName}
@@ -432,53 +433,7 @@ export function ProfilePage() {
           </p>
         )}
 
-        {(err || ok) && (
-          <p
-            className={err ? 'error-text' : 'muted small'}
-            role={err ? 'alert' : undefined}
-          >
-            {err ?? ok}
-          </p>
-        )}
       </div>
     </div>
-  )
-}
-
-function roleLabel(role: string): string {
-  switch (role) {
-    case 'admin':
-      return 'Administrador'
-    case 'coordenador':
-      return 'Coordenador'
-    case 'preparador':
-      return 'Preparador físico'
-    case 'jogador':
-      return 'Jogador'
-    default:
-      return role
-  }
-}
-
-function GoogleGlyph() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden>
-      <path
-        fill="#FFC107"
-        d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"
-      />
-      <path
-        fill="#FF3D00"
-        d="m6.306 14.691 6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"
-      />
-      <path
-        fill="#4CAF50"
-        d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"
-      />
-      <path
-        fill="#1976D2"
-        d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"
-      />
-    </svg>
   )
 }

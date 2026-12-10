@@ -6,7 +6,7 @@
 2. Documento em **`profiles/{uid}`** é a fonte de verdade do **papel** e dados de perfil.
 3. `AuthContext` (`src/contexts/AuthContext.tsx`):
    - `onAuthStateChanged` → carrega perfil com `getProfile`.
-   - Se não existir perfil, `ensureProfile` cria um (papel jogador ou admin bootstrap).
+   - Se não existir perfil, `ensureProfile` cria um, sempre como jogador. Admin promove depois.
 4. `isManagement` = `admin | coordenador | preparador`.
 5. `isPreparador` = papel exatamente `preparador` (após normalização).
 
@@ -24,6 +24,7 @@ Definido em `src/types/models.ts`, aplicado em `getProfile`, `listProfiles` e no
 |----------|-------------------|-----------------|
 | Área de gestão | `ManagementRoute` — só `isManagementRole` | `isManagement()`, `isPreparador()`, etc. |
 | Ler treinos/análises de outro | Rotas + verificações nas páginas | `userId == auth.uid` ou gestão |
+| Editar / excluir análise e treino | Preparador na UI | `isPreparador()` ou admin, sem trocar dono nem autoria |
 | Criar análise / treino | Preparador na UI | `create` exige `isPreparador()` e `createdBy == auth.uid` |
 
 A app **não substitui** as regras: qualquer buraco na UI continua protegido pelo servidor.

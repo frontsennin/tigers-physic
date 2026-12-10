@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout'
 import {
@@ -6,15 +7,34 @@ import {
   ProtectedRoute,
 } from './components/ProtectedRoute'
 import { AuthProvider } from './contexts/AuthContext'
-import { DashboardPage } from './pages/DashboardPage'
-import { LoginPage } from './pages/LoginPage'
-import { MyAnalysesPage } from './pages/MyAnalysesPage'
-import { MyTrainingsPage } from './pages/MyTrainingsPage'
-import { PlayerDetailPage } from './pages/PlayerDetailPage'
-import { PlayersPage } from './pages/PlayersPage'
-import { ProfilePage } from './pages/ProfilePage'
-import { RankingPage } from './pages/RankingPage'
-import { TrainingDetailPage } from './pages/TrainingDetailPage'
+
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+)
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })),
+)
+const MyAnalysesPage = lazy(() =>
+  import('./pages/MyAnalysesPage').then((m) => ({ default: m.MyAnalysesPage })),
+)
+const MyTrainingsPage = lazy(() =>
+  import('./pages/MyTrainingsPage').then((m) => ({ default: m.MyTrainingsPage })),
+)
+const PlayerDetailPage = lazy(() =>
+  import('./pages/PlayerDetailPage').then((m) => ({ default: m.PlayerDetailPage })),
+)
+const PlayersPage = lazy(() =>
+  import('./pages/PlayersPage').then((m) => ({ default: m.PlayersPage })),
+)
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+)
+const RankingPage = lazy(() =>
+  import('./pages/RankingPage').then((m) => ({ default: m.RankingPage })),
+)
+const TrainingDetailPage = lazy(() =>
+  import('./pages/TrainingDetailPage').then((m) => ({ default: m.TrainingDetailPage })),
+)
 
 export default function App() {
   return (
@@ -23,7 +43,14 @@ export default function App() {
         <AuthProvider>
           <div className="app-routes-shell">
             <Routes>
-              <Route path="/login" element={<LoginPage />} />
+              <Route
+                path="/login"
+                element={
+                  <Suspense fallback={<div className="screen-center muted">Carregando…</div>}>
+                    <LoginPage />
+                  </Suspense>
+                }
+              />
               <Route element={<ProtectedRoute />}>
                 <Route element={<AppLayout />}>
                   <Route index element={<DashboardPage />} />

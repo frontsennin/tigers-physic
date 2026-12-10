@@ -2,10 +2,10 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
-  limit,
   orderBy,
   query,
   serverTimestamp,
@@ -30,6 +30,7 @@ import type {
   UserRole,
 } from '../types/models'
 import { normalizeUserRole } from '../types/models'
+import { dailyPointsFor, resolveCompletionDateKey } from '../utils/completions'
 
 const profilesCol = () => collection(getDb(), 'profiles')
 const analysesCol = () => collection(getDb(), 'analyses')
@@ -42,12 +43,6 @@ function tsToMs(v: unknown): number {
   }
   if (typeof v === 'number') return v
   return Date.now()
-}
-
-function dateKeyLocal(ms: number): string {
-  const d = new Date(ms)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -229,12 +224,15 @@ export async function listAnalysesForUser(
       category: x.category as PerformanceAnalysis['category'],
       measureKind: x.measureKind as MeasureKind,
       valueNumber:
-        typeof x.valueNumber === 'number' ? x.valueNumber : undefined,
+        typeof x.valueNumber === 'number' && Number.isFinite(x.valueNumber)
+          ? x.valueNumber
+          : undefined,
       valueText: x.valueText != null ? String(x.valueText) : undefined,
       unit: x.unit != null ? String(x.unit) : undefined,
       protocol: x.protocol != null ? String(x.protocol) : undefined,
       notes: x.notes != null ? String(x.notes) : undefined,
       createdBy: String(x.createdBy),
+      createdByName: x.createdByName ? String(x.createdByName) : undefined,
       createdAt: tsToMs(x.createdAt),
     }
   })
@@ -242,8 +240,7 @@ export async function listAnalysesForUser(
   return rows
 }
 
-export async function addAnalysis(input: {
-  userId: string
+export type AnalysisInput = {
   category: AnalysisCategory
   measureKind: MeasureKind
   valueNumber?: number
@@ -251,8 +248,15 @@ export async function addAnalysis(input: {
   unit?: string
   protocol?: string
   notes?: string
-  createdBy: string
-}): Promise<string> {
+}
+
+export async function addAnalysis(
+  input: AnalysisInput & {
+    userId: string
+    createdBy: string
+    createdByName?: string
+  },
+): Promise<string> {
   const ref = await addDoc(
     analysesCol(),
     omitUndefinedDeep({
@@ -261,6 +265,25 @@ export async function addAnalysis(input: {
     }) as Record<string, unknown>,
   )
   return ref.id
+}
+
+export async function updateAnalysis(
+  id: string,
+  input: AnalysisInput,
+): Promise<void> {
+  await updateDoc(doc(getDb(), 'analyses', id), {
+    category: input.category,
+    measureKind: input.measureKind,
+    valueNumber: input.valueNumber ?? deleteField(),
+    valueText: input.valueText ?? deleteField(),
+    unit: input.unit ?? deleteField(),
+    protocol: input.protocol ?? deleteField(),
+    notes: input.notes ?? deleteField(),
+  })
+}
+
+export async function deleteAnalysis(id: string): Promise<void> {
+  await deleteDoc(doc(getDb(), 'analyses', id))
 }
 
 export async function getTraining(id: string): Promise<Training | null> {
@@ -317,6 +340,36 @@ export async function addTraining(input: {
   return ref.id
 }
 
+export async function updateTraining(
+  id: string,
+  input: {
+    title: string
+    description: string
+    linkedCategories: AnalysisCategory[]
+    trainingWeekdays: number[]
+    presetId?: string
+    prescription: TrainingPrescription
+  },
+): Promise<void> {
+  await updateDoc(doc(getDb(), 'trainings', id), {
+    title: input.title,
+    description: input.description,
+    linkedCategories: input.linkedCategories,
+    trainingWeekdays: input.trainingWeekdays,
+    presetId: input.presetId ?? deleteField(),
+    prescription: omitUndefinedDeep(input.prescription),
+  })
+}
+
+/** O histórico de execução (`trainingCompletions`) é mantido. */
+export async function deleteTraining(id: string): Promise<void> {
+  await deleteDoc(doc(getDb(), 'trainings', id))
+}
+
+export async function deleteTrainingTemplate(id: string): Promise<void> {
+  await deleteDoc(doc(getDb(), 'trainingTemplates', id))
+}
+
 function mapTrainingTemplateDoc(
   id: string,
   x: Record<string, unknown>,
@@ -370,142 +423,125 @@ export async function addTrainingTemplate(input: {
   return ref.id
 }
 
-function completionDocId(trainingId: string, userId: string) {
-  return `${trainingId}_${userId}`
+function mapCompletionDoc(
+  id: string,
+  x: Record<string, unknown>,
+): TrainingCompletion {
+  const completedAt = x.completedAt ? tsToMs(x.completedAt) : null
+  const updatedAt = tsToMs(x.updatedAt)
+  const notes = x.athleteNotes == null ? '' : String(x.athleteNotes)
+  return {
+    id,
+    trainingId: String(x.trainingId),
+    userId: String(x.userId),
+    dateKey: resolveCompletionDateKey({
+      dateKey: x.dateKey,
+      completedAt,
+      updatedAt,
+    }),
+    completed: Boolean(x.completed),
+    completedAt,
+    mediaUrls: Array.isArray(x.mediaUrls)
+      ? (x.mediaUrls as string[]).filter(Boolean)
+      : [],
+    athleteNotes: notes.trim() ? notes : null,
+    updatedAt,
+  }
 }
 
-export async function getCompletion(
+/** Todas as execuções do atleta, da mais recente para a mais antiga. */
+export async function listCompletionsForUser(
+  userId: string,
+): Promise<TrainingCompletion[]> {
+  const snap = await getDocs(
+    query(
+      collection(getDb(), 'trainingCompletions'),
+      where('userId', '==', userId),
+    ),
+  )
+  return snap.docs
+    .map((d) => mapCompletionDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+}
+
+/** Execuções de um treino, da mais recente para a mais antiga. */
+export async function listCompletionsForTraining(
   trainingId: string,
   userId: string,
-): Promise<TrainingCompletion | null> {
-  // Importante: getDoc em um documento inexistente pode resultar em
-  // permission-denied dependendo da rule (resource == null). Usamos query
-  // por userId/trainingId para retornar vazio sem erro.
+): Promise<TrainingCompletion[]> {
   const snap = await getDocs(
     query(
       collection(getDb(), 'trainingCompletions'),
       where('userId', '==', userId),
       where('trainingId', '==', trainingId),
-      limit(1),
     ),
   )
-  const first = snap.docs[0]
-  if (!first) return null
-  const x = first.data() as Record<string, unknown>
-  const notesRaw = x.athleteNotes
-  return {
-    id: first.id,
-    trainingId: String(x.trainingId),
-    userId: String(x.userId),
-    completed: Boolean(x.completed),
-    completedAt: x.completedAt ? tsToMs(x.completedAt) : null,
-    mediaUrls: Array.isArray(x.mediaUrls)
-      ? (x.mediaUrls as string[]).filter(Boolean)
-      : [],
-    athleteNotes:
-      notesRaw == null
-        ? null
-        : String(notesRaw).trim()
-          ? String(notesRaw)
-          : null,
-    updatedAt: tsToMs(x.updatedAt),
-  }
+  return snap.docs
+    .map((d) => mapCompletionDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
 }
 
-export async function listCompletionsForUser(
-  userId: string,
-): Promise<TrainingCompletion[]> {
-  const snap = await getDocs(
-    query(collection(getDb(), 'trainingCompletions'), where('userId', '==', userId)),
-  )
-  const rows = snap.docs.map((d) => {
-    const x = d.data() as Record<string, unknown>
-    const notesRaw = x.athleteNotes
-    return {
-      id: d.id,
-      trainingId: String(x.trainingId),
-      userId: String(x.userId),
-      completed: Boolean(x.completed),
-      completedAt: x.completedAt ? tsToMs(x.completedAt) : null,
-      mediaUrls: Array.isArray(x.mediaUrls)
-        ? (x.mediaUrls as string[]).filter(Boolean)
-        : [],
-      athleteNotes:
-        notesRaw == null
-          ? null
-          : String(notesRaw).trim()
-            ? String(notesRaw)
-            : null,
-      updatedAt: tsToMs(x.updatedAt),
-    } satisfies TrainingCompletion
-  })
-  // mais recente primeiro ajuda em debug; a UI costuma mapear por trainingId mesmo
-  rows.sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
-  return rows
-}
-
-export async function upsertCompletion(input: {
+/**
+ * Grava a execução de um treino em um dia.
+ * `id` é o documento do dia já existente (os antigos não têm a data no id) ou
+ * `completionDocId(...)`.
+ */
+export async function saveCompletion(input: {
+  id: string
   trainingId: string
   userId: string
+  dateKey: string
   completed: boolean
-  mediaUrls?: string[]
-  athleteNotes?: string | null
-  displayName?: string
+  /** true quando o check mudou: só então a hora do check é regravada. */
+  completedChanged: boolean
+  mediaUrls: string[]
+  athleteNotes: string | null
+  displayName: string
 }): Promise<void> {
-  const id = completionDocId(input.trainingId, input.userId)
-  const ref = doc(getDb(), 'trainingCompletions', id)
-  // Não fazemos getDoc aqui: quando o documento ainda não existe,
-  // a leitura pode ser negada pelas rules (resource == null).
-  // A UI já envia a lista atual de `mediaUrls`, então basta persistir.
-  const mediaUrls = input.mediaUrls ?? []
-  const athleteNotes =
-    input.athleteNotes === undefined
-      ? undefined
-      : input.athleteNotes == null
-        ? null
-        : String(input.athleteNotes)
-
   await setDoc(
-    ref,
+    doc(getDb(), 'trainingCompletions', input.id),
     {
       trainingId: input.trainingId,
       userId: input.userId,
+      dateKey: input.dateKey,
       completed: input.completed,
-      completedAt: input.completed ? serverTimestamp() : null,
-      mediaUrls,
-      athleteNotes,
+      ...(input.completedChanged
+        ? { completedAt: input.completed ? serverTimestamp() : null }
+        : {}),
+      mediaUrls: input.mediaUrls,
+      athleteNotes: input.athleteNotes,
       updatedAt: serverTimestamp(),
     },
     { merge: true },
   )
-
-  // Gamificação: pontos por dia (não por treino).
-  // IMPORTANT: não deixamos a gamificação impedir o check do treino.
+  // A gamificação nunca impede o check do treino.
   try {
-    const dayKey = dateKeyLocal(Date.now())
-    const dpId = `${input.userId}_${dayKey}`
-    const dpRef = doc(getDb(), 'dailyPoints', dpId)
-    if (!input.completed) {
-      await deleteDoc(dpRef).catch(() => {})
-      return
-    }
-    const hasMedia = (mediaUrls?.length ?? 0) > 0
-    const points = hasMedia ? 10 : 5
-    await setDoc(
-      dpRef,
-      {
-        userId: input.userId,
-        displayName: input.displayName ?? '',
-        dateKey: dayKey,
-        points,
-        hasMedia,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    )
-  } catch {
-    // ignore (ranking pode estar sem permissão/índice publicado)
+    await syncDailyPoints(input.userId, input.displayName, input.dateKey)
+  } catch (e) {
+    console.warn('Não foi possível atualizar os pontos do dia.', e)
   }
+}
+
+/** Recalcula os pontos a partir de TODOS os treinos do dia. */
+async function syncDailyPoints(
+  userId: string,
+  displayName: string,
+  dateKey: string,
+): Promise<void> {
+  const points = dailyPointsFor(await listCompletionsForUser(userId), dateKey)
+  const ref = doc(getDb(), 'dailyPoints', `${userId}_${dateKey}`)
+  if (points === 0) {
+    await deleteDoc(ref)
+    return
+  }
+  await setDoc(ref, {
+    userId,
+    displayName,
+    dateKey,
+    points,
+    hasMedia: points === 10,
+    updatedAt: serverTimestamp(),
+  })
 }
 
 export async function listDailyPointsRange(input: {

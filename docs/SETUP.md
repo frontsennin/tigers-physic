@@ -17,9 +17,7 @@
 - `VITE_FIREBASE_MESSAGING_SENDER_ID`
 - `VITE_FIREBASE_APP_ID`
 
-3. Opcional:
-   - `VITE_BOOTSTRAP_ADMIN_EMAIL` — se o **primeiro** documento `profiles/{uid}` for criado para um utilizador com este e-mail (ignorando maiúsculas), o papel nasce como **admin** em vez de jogador.
-   - `VITE_BOOTSTRAP_ADMIN_PHONE` — o mesmo para o **número em formato E.164** (ex.: `+351912345678`), útil quando o login é só por SMS (ver `AuthContext.ensureProfile`).
+3. Opcional: `VITE_USE_EMULATORS=true` liga o app aos emuladores locais (só em `npm run dev`; portas em `firebase.json`).
 
 Sem `.env` válido, a app mostra a página de configuração (`SetupEnvPage`) em vez do app principal.
 
@@ -43,10 +41,13 @@ npm install    # dependências
 npm run dev    # Vite dev server
 npm run build  # tsc + build produção
 npm run lint   # ESLint
+npm test       # testes unitários (Vitest)
 npm run preview # pré-visualizar build
 ```
 
 ## Deploy de regras e índices (CLI Firebase)
+
+O deploy do Vercel publica **apenas o site**. Mudanças em `firestore.rules` e `storage.rules` só valem depois dos comandos abaixo.
 
 Na raiz do projeto (onde estão `firebase.json`, `firestore.rules`, `storage.rules`):
 
@@ -79,5 +80,5 @@ Ou use o link que o Firestore sugere quando uma query exige índice composto. O 
 ## Primeiro utilizador
 
 - Cadastro em `/login` cria documento em `profiles/{uid}`.
-- Papel padrão: **jogador**, salvo exceção do bootstrap admin acima.
-- Promoção a preparador/coordenador/admin: hoje via alteração manual do documento `profiles` no Firestore ou extensão futura na UI (ver `ProfilePage` / gestão).
+- Todo cadastro nasce **jogador** (as regras recusam qualquer outro cargo).
+- **Primeiro admin:** no Firebase Console, mude `role` para `admin` em `profiles/{uid}`. Depois, o admin promove os demais na ficha do atleta.

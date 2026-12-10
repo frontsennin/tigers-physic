@@ -179,6 +179,8 @@ code {
 .nav-link {
   flex: 1;
   display: flex;
+  flex-direction: column;
+  gap: 3px;
   align-items: center;
   justify-content: center;
   padding: 10px 4px;
@@ -2037,4 +2039,174 @@ h4 {
 
 .prescription-dl dd {
   margin: 0;
+}
+
+/* Ações de edição em listas */
+.item-actions {
+  padding: 0 12px 12px;
+}
+
+.analysis-item .item-actions,
+.training-row-inner .item-actions {
+  padding: 4px 0 0;
+}
+
+.btn-danger {
+  color: var(--danger);
+}
+
+/* Histórico de execuções */
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.history-item {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.history-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.history-item p {
+  margin: 4px 0 0;
+}
+
+/* Aderência semanal */
+.staff-th-title,
+.staff-td-title {
+  text-align: left;
+}
+
+.meter {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(224, 123, 18, 0.22);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #e07b12;
+}
+
+/* Gráfico de evolução */
+.evolution-title,
+.evolution-sub {
+  margin: 0;
+}
+
+.evolution-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.evolution-stats dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.evolution-stats dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.evolution-trend {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.evolution-plot {
+  position: relative;
+  min-width: 0;
+}
+
+.evolution-plot svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.evo-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.evo-cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.evo-axis {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.evo-label {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.evo-line {
+  fill: none;
+  stroke: #e07b12;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.evo-dot {
+  fill: #e07b12;
+  stroke: var(--bg-elev);
+  stroke-width: 2;
+}
+
+.evo-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.evo-tip span {
+  color: var(--muted);
+}
+
+/* Aviso que acompanha a rolagem: o botão de salvar fica longe do topo */
+.flash {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  font-size: 14px;
 }

@@ -25,6 +25,19 @@ export function normalizeUserRole(raw: unknown): UserRole {
   return 'jogador'
 }
 
+export function roleLabel(role: UserRole): string {
+  switch (role) {
+    case 'admin':
+      return 'Administrador'
+    case 'coordenador':
+      return 'Coordenador'
+    case 'preparador':
+      return 'Preparador físico'
+    case 'jogador':
+      return 'Jogador'
+  }
+}
+
 export function isAthleteRole(role: UserRole): boolean {
   return !isManagementRole(role)
 }
@@ -198,6 +211,8 @@ export type PerformanceAnalysis = {
   protocol?: string
   notes?: string
   createdBy: string
+  /** Nome de quem registrou (o atleta não pode ler o perfil da comissão). */
+  createdByName?: string
   createdAt: number
 }
 
@@ -267,6 +282,8 @@ export type TrainingCompletion = {
   id: string
   trainingId: string
   userId: string
+  /** yyyy-MM-dd do dia da execução */
+  dateKey: string
   completed: boolean
   completedAt: number | null
   mediaUrls: string[]

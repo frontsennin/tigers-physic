@@ -22,11 +22,12 @@ Convenção: timestamps no Firestore como `serverTimestamp()` ou `Timestamp`; o 
 | `valueNumber` | number | Opcional |
 | `valueText`, `unit`, `protocol`, `notes` | string | Opcionais |
 | `createdBy` | string | `uid` do preparador que registou |
+| `createdByName` | string | Opcional — nome de quem registou (o atleta não lê o perfil da comissão) |
 | `createdAt` | timestamp | |
 
 **Leitura:** `listAnalysesForUser(userId)` — query só com `where('userId', '==', userId)`; ordenação `createdAt` descendente feita **em memória** após o `getDocs` (evita índice composto obrigatório).
 
-**Escrita:** apenas preparador (`addAnalysis`), alinhado com `firestore.rules`.
+**Escrita:** preparador cria; preparador ou admin corrige/exclui (`addAnalysis`, `updateAnalysis`, `deleteAnalysis`). `userId`, `createdBy` e `createdAt` não mudam.
 
 ## Coleção `trainings/{id}`
 
@@ -46,17 +47,25 @@ Convenção: timestamps no Firestore como `serverTimestamp()` ou `Timestamp`; o 
 
 **Importante:** não gravar chaves com valor `undefined` dentro de `prescription` (o `addTraining` passa o payload por `omitUndefinedDeep`).
 
-## Coleção `trainingCompletions/{trainingId_userId}`
+## Coleção `trainingCompletions/{trainingId_userId_dateKey}`
 
-Documento id composto em código: `getCompletion` / `upsertCompletion`.
+Uma execução por treino **por dia**. Leitura: `listCompletionsForUser` / `listCompletionsForTraining`; escrita: `saveCompletion`.
 
 | Campo | Tipo | Notas |
 |-------|------|--------|
 | `trainingId`, `userId` | string | |
+| `dateKey` | string | `yyyy-MM-dd` do dia da execução |
 | `completed` | bool | |
-| `completedAt` | timestamp ou null | |
+| `completedAt` | timestamp ou null | Só muda quando o check muda |
 | `mediaUrls` | array de strings | URLs do Storage |
+| `athleteNotes` | string ou null | |
 | `updatedAt` | timestamp | |
+
+**Documentos antigos** têm id `trainingId_userId`, sem `dateKey`: o dia é deduzido de `completedAt` (ou `updatedAt`) em `resolveCompletionDateKey`.
+
+## Coleção `dailyPoints/{userId_dateKey}`
+
+Pontos do ranking, recalculados a partir de **todos** os treinos do dia (`dailyPointsFor`): 5 se algum foi concluído, 10 se algum concluído tem mídia; sem nenhum, o documento é apagado. As regras só aceitam escrita no dia corrente.
 
 ## Storage
 

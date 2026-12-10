@@ -1,27 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../contexts/AuthContext'
+import { useAuth } from '../contexts/useAuth'
 import { listDailyPointsRange } from '../services/db'
 import type { DailyPoints } from '../types/models'
+import {
+  dateKeyFromMs,
+  formatDateKey,
+  startOfWeekMonday,
+  todayKey,
+} from '../utils/dates'
+import { friendlyError } from '../utils/errors'
 import { RankPointsBadge } from '../components/RankingSummaryRow'
-
-function pad(n: number) {
-  return String(n).padStart(2, '0')
-}
-
-function dateKeyLocal(ms: number): string {
-  const d = new Date(ms)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-function startOfWeekMondayMs(now: Date): number {
-  const d = new Date(now)
-  const day = d.getDay() // 0 dom ... 6 sab
-  const diff = day === 0 ? 6 : day - 1 // segunda como início
-  d.setHours(0, 0, 0, 0)
-  d.setDate(d.getDate() - diff)
-  return d.getTime()
-}
 
 type Row = {
   userId: string
@@ -37,29 +26,11 @@ export function RankingPage() {
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
 
-  const now = new Date()
-  const startMs = startOfWeekMondayMs(now)
-  const startKey = dateKeyLocal(startMs)
-  const endKey = dateKeyLocal(Date.now())
-
-  const errKind = useMemo(() => {
-    const msg = (err ?? '').toLowerCase()
-    if (!msg) return null
-    if (
-      msg.includes('missing or insufficient permissions') ||
-      msg.includes('permission') ||
-      msg.includes('permission-denied')
-    ) {
-      return 'permission' as const
-    }
-    if (msg.includes('index')) return 'index' as const
-    return 'generic' as const
-  }, [err])
+  const startKey = dateKeyFromMs(startOfWeekMonday(new Date()).getTime())
+  const endKey = todayKey()
 
   useEffect(() => {
     let alive = true
-    setLoading(true)
-    setErr(null)
     listDailyPointsRange({ startDateKey: startKey, endDateKey: endKey })
       .then((list) => {
         if (!alive) return
@@ -67,7 +38,7 @@ export function RankingPage() {
       })
       .catch((e) => {
         if (!alive) return
-        setErr(e instanceof Error ? e.message : 'Erro ao carregar ranking.')
+        setErr(friendlyError(e, 'Não foi possível carregar o ranking agora.'))
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -114,7 +85,7 @@ export function RankingPage() {
         mídia (total 10).
       </p>
       <p className="muted small">
-        Período: <code>{startKey}</code> até <code>{endKey}</code>
+        De {formatDateKey(startKey)} a {formatDateKey(endKey)}
       </p>
 
       {loading ? (
@@ -122,25 +93,7 @@ export function RankingPage() {
       ) : err ? (
         <div className="card stack">
           <h3>Ranking indisponível</h3>
-          {errKind === 'permission' ? (
-            <p className="muted small">
-              Ainda não temos permissão para ler os pontos do ranking neste
-              ambiente. Normalmente isso acontece quando as regras/índices do
-              Firestore ainda não foram publicados.
-            </p>
-          ) : errKind === 'index' ? (
-            <p className="muted small">
-              O Firestore pediu um índice para esta consulta. Publique os índices
-              do projeto e tente novamente.
-            </p>
-          ) : (
-            <p className="muted small">
-              Não foi possível carregar o ranking agora.
-            </p>
-          )}
-          <p className="muted small">
-            <strong>Detalhe:</strong> <span className="mono">{err}</span>
-          </p>
+          <p className="muted small">{err}</p>
         </div>
       ) : leaderboard.length === 0 ? (
         <div className="empty-state card">

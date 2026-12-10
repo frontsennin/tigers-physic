@@ -1,9 +1,8 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -12,6 +11,7 @@ import {
   createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -22,37 +22,10 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { getDb, getFirebaseAuth } from '../lib/firebase'
 import { getProfile } from '../services/db'
-import type { UserProfile, UserRole } from '../types/models'
+import type { UserProfile } from '../types/models'
 import { isManagementRole, normalizeUserRole } from '../types/models'
-
-type AuthState = {
-  user: User | null
-  profile: UserProfile | null
-  loading: boolean
-  error: string | null
-}
-
-type AuthContextValue = AuthState & {
-  login: (email: string, password: string) => Promise<void>
-  register: (email: string, password: string, displayName: string) => Promise<void>
-  signInWithGoogle: () => Promise<void>
-  logout: () => Promise<void>
-  refreshProfile: () => Promise<void>
-  isManagement: boolean
-  isPreparador: boolean
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null)
-
-/** Normaliza telefone para comparar com `user.phoneNumber` (E.164). */
-function normalizePhoneE164(raw: string | undefined | null): string | null {
-  if (!raw) return null
-  const trimmed = raw.trim().replace(/\s/g, '')
-  if (!trimmed) return null
-  const digits = trimmed.replace(/\D/g, '')
-  if (!digits) return null
-  return `+${digits}`
-}
+import { errorCode, friendlyError } from '../utils/errors'
+import { AuthContext, type AuthContextValue } from './useAuth'
 
 function prefersGoogleRedirect(): boolean {
   if (typeof navigator === 'undefined') return false
@@ -65,10 +38,19 @@ async function fetchProfile(uid: string): Promise<UserProfile | null> {
   return getProfile(uid)
 }
 
-async function ensureProfile(
-  user: User,
-  displayName: string,
-): Promise<UserProfile> {
+/** Cadastros em andamento: login e listener não podem criar o perfil em dobro. */
+const pendingProfiles = new Map<string, Promise<UserProfile>>()
+
+function ensureProfile(user: User): Promise<UserProfile> {
+  let pending = pendingProfiles.get(user.uid)
+  if (!pending) {
+    pending = createProfile(user).finally(() => pendingProfiles.delete(user.uid))
+    pendingProfiles.set(user.uid, pending)
+  }
+  return pending
+}
+
+async function createProfile(user: User): Promise<UserProfile> {
   const ref = doc(getDb(), 'profiles', user.uid)
   const snap = await getDoc(ref)
   if (snap.exists()) {
@@ -76,32 +58,17 @@ async function ensureProfile(
     return { uid: user.uid, ...d, role: normalizeUserRole(d.role) }
   }
 
-  const bootstrapEmail = (
-    import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL as string | undefined
-  )
-    ?.trim()
-    .toLowerCase()
-  const bootstrapPhone = normalizePhoneE164(
-    import.meta.env.VITE_BOOTSTRAP_ADMIN_PHONE as string | undefined,
-  )
-  const email = user.email?.trim().toLowerCase() ?? ''
-  const phone = user.phoneNumber ?? ''
-  const role: UserRole =
-    (bootstrapEmail && email && email === bootstrapEmail) ||
-    (bootstrapPhone && phone && phone === bootstrapPhone)
-      ? 'admin'
-      : 'jogador'
-
+  // As regras do Firestore só aceitam novos perfis como jogador; um admin
+  // promove depois, na ficha do atleta.
   const profile: UserProfile = {
     uid: user.uid,
     email: user.email ?? '',
     displayName:
-      displayName ||
       user.displayName ||
       user.email?.split('@')[0] ||
       user.phoneNumber ||
       'Atleta',
-    role,
+    role: 'jogador',
     sectors: [],
     heightCm: null,
     weightKg: null,
@@ -142,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const registering = useRef(false)
 
   const loadProfile = useCallback(async (u: User) => {
     const p = await fetchProfile(u.uid)
@@ -149,18 +117,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(p)
       return
     }
-    const created = await ensureProfile(
-      u,
-      u.displayName || u.email?.split('@')[0] || '',
-    )
-    setProfile(created)
+    setProfile(await ensureProfile(u))
   }, [])
 
   useEffect(() => {
     const auth = getFirebaseAuth()
     let active = true
     const unsub = onAuthStateChanged(auth, async (u) => {
-      if (!active) return
+      // Durante o cadastro, `register` cria o perfil depois de gravar o nome.
+      if (!active || registering.current) return
       setError(null)
       setUser(u)
       if (u) {
@@ -168,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await loadProfile(u)
         } catch (e) {
           console.error(e)
-          setError(e instanceof Error ? e.message : 'Erro ao carregar perfil.')
+          setError(friendlyError(e, 'Erro ao carregar perfil.'))
           setProfile(null)
         }
       } else {
@@ -190,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await loadProfile(cred.user)
         } catch (e) {
           console.error(e)
-          setError(e instanceof Error ? e.message : 'Erro ao carregar perfil.')
+          setError(friendlyError(e, 'Erro ao carregar perfil.'))
           setProfile(null)
         }
         setLoading(false)
@@ -213,16 +178,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (email: string, password: string, displayName: string) => {
       setError(null)
-      const cred = await createUserWithEmailAndPassword(
-        getFirebaseAuth(),
-        email,
-        password,
-      )
-      if (displayName.trim()) {
-        await updateProfile(cred.user, { displayName: displayName.trim() })
+      const auth = getFirebaseAuth()
+      registering.current = true
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, password)
+        if (displayName.trim()) {
+          await updateProfile(cred.user, { displayName: displayName.trim() })
+        }
+        await loadProfile(cred.user)
+      } finally {
+        registering.current = false
+        setUser(auth.currentUser)
       }
-      await ensureProfile(cred.user, displayName.trim())
-      await loadProfile(cred.user)
     },
     [loadProfile],
   )
@@ -245,12 +212,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await loadProfile(cred.user)
       } catch (e) {
         console.error(e)
-        setError(e instanceof Error ? e.message : 'Erro ao carregar perfil.')
+        setError(friendlyError(e, 'Erro ao carregar perfil.'))
         setProfile(null)
       }
     } catch (e) {
-      const code =
-        e && typeof e === 'object' && 'code' in e ? String((e as any).code) : ''
+      const code = errorCode(e)
       // Em alguns browsers/hosts (ou com blockers), popup falha.
       // Redirect é o fluxo mais compatível — tentamos como fallback.
       if (
@@ -265,6 +231,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw e
     }
   }, [loadProfile])
+
+  const resetPassword = useCallback(async (email: string) => {
+    const auth = getFirebaseAuth()
+    auth.languageCode = 'pt-BR'
+    try {
+      await sendPasswordResetEmail(auth, email)
+    } catch (e) {
+      // Não revelamos se o e-mail tem conta ou não.
+      if (errorCode(e) !== 'auth/user-not-found') throw e
+    }
+  }, [])
 
   const logout = useCallback(async () => {
     setError(null)
@@ -287,6 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       signInWithGoogle,
+      resetPassword,
       logout,
       refreshProfile,
       isManagement: profile ? isManagementRole(profile.role) : false,
@@ -300,16 +278,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       signInWithGoogle,
+      resetPassword,
       logout,
       refreshProfile,
     ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth fora de AuthProvider')
-  return ctx
 }

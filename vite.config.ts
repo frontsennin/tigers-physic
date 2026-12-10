@@ -4,6 +4,18 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'firebase', test: /node_modules[\\/]@?firebase[\\/]/ },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -30,13 +42,7 @@ export default defineConfig({
           },
           {
             src: '/tiggers.jpg',
-            sizes: '192x192',
-            type: 'image/jpeg',
-            purpose: 'any',
-          },
-          {
-            src: '/tiggers.jpg',
-            sizes: '512x512',
+            sizes: '768x768',
             type: 'image/jpeg',
             purpose: 'any',
           },

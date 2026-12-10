@@ -13,6 +13,17 @@ export function dateKeyFromMs(ms: number): string {
   return format(new Date(ms), 'yyyy-MM-dd')
 }
 
+/** Data local de hoje (yyyy-MM-dd). */
+export function todayKey(): string {
+  return dateKeyFromMs(Date.now())
+}
+
+/** "2026-12-10" → "qui, 10/12/2026" */
+export function formatDateKey(key: string): string {
+  const [y, m, d] = key.split('-').map(Number)
+  return format(new Date(y, m - 1, d), 'EEE, dd/MM/yyyy', { locale: ptBR })
+}
+
 /** Regra do produto: check permitido para treinos do dia atual ou futuros (calendário). */
 export function canMarkTrainingComplete(scheduledAtMs: number): boolean {
   const today = startOfDay(new Date()).getTime()
@@ -70,4 +81,22 @@ export function nextDatetimeForWeekdays(
   }
 
   return new Date(timeSource)
+}
+
+/** Segunda-feira 00:00 (local) da semana de `now`. */
+export function startOfWeekMonday(now: Date): Date {
+  const d = startOfDay(now)
+  const day = d.getDay()
+  d.setDate(d.getDate() - (day === 0 ? 6 : day - 1))
+  return d
+}
+
+/** Os 7 dias (seg→dom) da semana de `now`. */
+export function weekDays(now: Date): { dateKey: string; weekday: number; date: Date }[] {
+  const start = startOfWeekMonday(now)
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(start)
+    date.setDate(start.getDate() + i)
+    return { dateKey: dateKeyFromMs(date.getTime()), weekday: date.getDay(), date }
+  })
 }

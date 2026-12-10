@@ -6,7 +6,7 @@ export async function uploadTrainingEvidence(
   trainingId: string,
   file: File,
 ): Promise<string> {
-  const safeName = file.name.replace(/[^\w.\-]+/g, '_')
+  const safeName = file.name.replace(/[^\w.-]+/g, '_')
   const path = `evidence/${userId}/${trainingId}/${Date.now()}_${safeName}`
   const r = ref(getFirebaseStorage(), path)
   await uploadBytes(r, file, { contentType: file.type || undefined })

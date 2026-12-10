@@ -15,8 +15,8 @@ Use este ficheiro como **checklist** antes e depois de alterações.
 | Rotas / navegação inferior | `App.tsx`, `AppLayout.tsx`, `index.css` (`.app-shell`, `.bottom-nav`) |
 | Sessão / perfil | `AuthContext.tsx`, `services/db.ts` (`getProfile`, `ensureProfile`) |
 | Treinos (CRUD, lista) | `services/db.ts`, `pages/MyTrainingsPage.tsx`, `pages/TrainingDetailPage.tsx`, `utils/dates.ts` |
-| Prescrição / catálogo | `data/workoutCatalog/*`, `PlayerDetailPage.tsx`, `types/models.ts` (`TrainingPrescription`) |
-| Análises | `MyAnalysesPage.tsx`, `PlayerDetailPage.tsx`, `services/db.ts` (`listAnalysesForUser`, `addAnalysis`), `utils/analysisDisplay.ts` |
+| Prescrição / catálogo | `data/workoutCatalog/*`, `components/TrainingForm.tsx`, `components/AthleteTrainings.tsx`, `utils/trainingForm.ts`, `types/models.ts` (`TrainingPrescription`) |
+| Análises | `MyAnalysesPage.tsx`, `components/AthleteAnalyses.tsx`, `components/EvolutionChart.tsx`, `services/db.ts` (`listAnalysesForUser`, `addAnalysis`), `utils/analysisDisplay.ts` |
 | Regras servidor | `firestore.rules`, `storage.rules`, `firestore.indexes.json` |
 
 ## Testes manuais sugeridos (smoke)
@@ -24,7 +24,7 @@ Use este ficheiro como **checklist** antes e depois de alterações.
 1. Login jogador → `/treinos`, `/analises`, check de treino num dia prescrito, upload de mídia.
 2. Login preparador → `/atletas/:uid`, criar análise e treino; **não** deve ver «Análises» na bottom nav.
 3. Login gestão → ver treino de atleta em `/treinos/:id` (só leitura/execução conforme regras).
-4. `npm run build` sem erros de TypeScript.
+4. `npm run lint`, `npm test` e `npm run build` sem erros.
 
 ## Erros já vistos no projeto
 

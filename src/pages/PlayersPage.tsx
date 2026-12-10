@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { useAuth } from '../contexts/AuthContext'
+import { useAuth } from '../contexts/useAuth'
 import { listProfiles } from '../services/db'
 import type { UserProfile } from '../types/models'
 import {
@@ -8,8 +8,10 @@ import {
   OFFENSE_SECTORS,
   OTHER_SECTORS,
   isManagementRole,
+  roleLabel,
   type Sector,
 } from '../types/models'
+import { friendlyError } from '../utils/errors'
 
 export function PlayersPage() {
   const { isManagement } = useAuth()
@@ -31,7 +33,7 @@ export function PlayersPage() {
         setRows(list)
       } catch (e) {
         if (!alive) return
-        setErr(e instanceof Error ? e.message : 'Erro ao carregar')
+        setErr(friendlyError(e, 'Erro ao carregar atletas.'))
       } finally {
         if (alive) setLoading(false)
       }
@@ -250,7 +252,7 @@ export function PlayersPage() {
                   <div className="muted small">{p.email}</div>
                 </div>
                 <div className="user-row-meta">
-                  <span className="pill">{rolePt(p.role)}</span>
+                  <span className="pill">{roleLabel(p.role)}</span>
                   {p.sectors?.length > 0 && (
                     <span className="pill pill-muted">
                       {p.sectors.join(' · ')}
@@ -267,17 +269,4 @@ export function PlayersPage() {
       </ul>
     </div>
   )
-}
-
-function rolePt(role: UserProfile['role']): string {
-  switch (role) {
-    case 'admin':
-      return 'Admin'
-    case 'coordenador':
-      return 'Coordenador'
-    case 'preparador':
-      return 'Preparador'
-    default:
-      return 'Jogador'
-  }
 }
