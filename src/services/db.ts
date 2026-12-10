@@ -23,14 +23,17 @@ import type {
   Sector,
   Training,
   TrainingCompletion,
+  TrainingExercise,
   TrainingPrescription,
   TrainingTemplate,
   DailyPoints,
   UserProfile,
   UserRole,
 } from '../types/models'
-import { normalizeUserRole } from '../types/models'
+import { FREE_EXERCISE_TRAINING_ID, normalizeUserRole } from '../types/models'
 import { dailyPointsFor, resolveCompletionDateKey } from '../utils/completions'
+import { todayKey } from '../utils/dates'
+import { parseExercises } from '../utils/ownTraining'
 
 const profilesCol = () => collection(getDb(), 'profiles')
 const analysesCol = () => collection(getDb(), 'analyses')
@@ -147,6 +150,7 @@ function mapTrainingDoc(id: string, x: Record<string, unknown>): Training {
     trainingWeekdays: parseTrainingWeekdays(x, wd),
     presetId: x.presetId != null ? String(x.presetId) : undefined,
     prescription: parsePrescription(x.prescription),
+    exercises: parseExercises(x.exercises),
   }
 }
 
@@ -306,19 +310,25 @@ export async function listTrainingsForUser(
   return rows
 }
 
-export async function addTraining(input: {
-  userId: string
+export type TrainingInput = {
   title: string
   description: string
   linkedCategories: AnalysisCategory[]
-  scheduledAt: number
-  weekday: number
-  dateKey: string
-  createdBy: string
   trainingWeekdays: number[]
   presetId?: string
   prescription?: TrainingPrescription
-}): Promise<string> {
+  exercises?: TrainingExercise[]
+}
+
+export async function addTraining(
+  input: TrainingInput & {
+    userId: string
+    scheduledAt: number
+    weekday: number
+    dateKey: string
+    createdBy: string
+  },
+): Promise<string> {
   const payload: Record<string, unknown> = {
     userId: input.userId,
     title: input.title,
@@ -333,6 +343,7 @@ export async function addTraining(input: {
   }
   if (input.presetId) payload.presetId = input.presetId
   if (input.prescription) payload.prescription = input.prescription
+  if (input.exercises) payload.exercises = input.exercises
   const ref = await addDoc(
     trainingsCol(),
     omitUndefinedDeep(payload) as Record<string, unknown>,
@@ -342,14 +353,7 @@ export async function addTraining(input: {
 
 export async function updateTraining(
   id: string,
-  input: {
-    title: string
-    description: string
-    linkedCategories: AnalysisCategory[]
-    trainingWeekdays: number[]
-    presetId?: string
-    prescription: TrainingPrescription
-  },
+  input: TrainingInput,
 ): Promise<void> {
   await updateDoc(doc(getDb(), 'trainings', id), {
     title: input.title,
@@ -357,7 +361,10 @@ export async function updateTraining(
     linkedCategories: input.linkedCategories,
     trainingWeekdays: input.trainingWeekdays,
     presetId: input.presetId ?? deleteField(),
-    prescription: omitUndefinedDeep(input.prescription),
+    ...(input.prescription
+      ? { prescription: omitUndefinedDeep(input.prescription) }
+      : {}),
+    ...(input.exercises ? { exercises: input.exercises } : {}),
   })
 }
 
@@ -446,6 +453,8 @@ function mapCompletionDoc(
       : [],
     athleteNotes: notes.trim() ? notes : null,
     updatedAt,
+    title: x.title ? String(x.title) : undefined,
+    details: x.details ? String(x.details) : undefined,
   }
 }
 
@@ -514,9 +523,56 @@ export async function saveCompletion(input: {
     },
     { merge: true },
   )
-  // A gamificação nunca impede o check do treino.
+  await trySyncDailyPoints(input.userId, input.displayName, input.dateKey)
+}
+
+/** Exercício feito fora dos treinos agendados. Já nasce concluído. */
+export async function saveFreeExercise(input: {
+  userId: string
+  displayName: string
+  title: string
+  details: string
+  dateKey: string
+  mediaUrls: string[]
+  athleteNotes: string | null
+}): Promise<void> {
+  const col = collection(getDb(), 'trainingCompletions')
+  const id = `${FREE_EXERCISE_TRAINING_ID}_${input.userId}_${doc(col).id}`
+  await setDoc(doc(col, id), {
+    trainingId: FREE_EXERCISE_TRAINING_ID,
+    userId: input.userId,
+    title: input.title,
+    details: input.details,
+    dateKey: input.dateKey,
+    completed: true,
+    completedAt: serverTimestamp(),
+    mediaUrls: input.mediaUrls,
+    athleteNotes: input.athleteNotes,
+    updatedAt: serverTimestamp(),
+  })
+  await trySyncDailyPoints(input.userId, input.displayName, input.dateKey)
+}
+
+export async function deleteFreeExercise(
+  item: TrainingCompletion,
+  displayName: string,
+): Promise<void> {
+  await deleteDoc(doc(getDb(), 'trainingCompletions', item.id))
+  await trySyncDailyPoints(item.userId, displayName, item.dateKey)
+}
+
+/**
+ * A gamificação nunca impede o registro do treino. Pontos só mudam no próprio
+ * dia: registrar algo de ontem não altera o ranking.
+ */
+async function trySyncDailyPoints(
+  userId: string,
+  displayName: string,
+  dateKey: string,
+): Promise<void> {
+  if (dateKey !== todayKey()) return
   try {
-    await syncDailyPoints(input.userId, input.displayName, input.dateKey)
+    await syncDailyPoints(userId, displayName, dateKey)
   } catch (e) {
     console.warn('Não foi possível atualizar os pontos do dia.', e)
   }

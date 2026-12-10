@@ -1,16 +1,27 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { CoachTrainingCatalog } from '../components/CoachTrainingCatalog'
+import { FreeExerciseForm } from '../components/FreeExerciseForm'
+import { FreeExerciseList } from '../components/FreeExerciseList'
+import { OwnTrainingForm } from '../components/OwnTrainingForm'
 import { StaffWeekView } from '../components/StaffWeekView'
 import {
   TrainingListCard,
   type TrainingListRow,
 } from '../components/TrainingListCard'
 import { useAuth } from '../contexts/useAuth'
-import { listCompletionsForUser, listTrainingsForUser } from '../services/db'
-import type { Training, TrainingCompletion } from '../types/models'
+import {
+  addTraining,
+  deleteFreeExercise,
+  listCompletionsForUser,
+  listTrainingsForUser,
+  type TrainingInput,
+} from '../services/db'
+import type { Training, TrainingCompletion, UserProfile } from '../types/models'
 import { findCompletion, trainingWeekdaysOf } from '../utils/completions'
-import { todayKey, weekDays } from '../utils/dates'
+import { dateKeyFromMs, todayKey, weekDays, weekdayFromMs } from '../utils/dates'
 import { friendlyError } from '../utils/errors'
+import { isFreeExercise } from '../utils/ownTraining'
 
 type Tab = 'meus' | 'catalogo' | 'jogadores'
 
@@ -68,7 +79,10 @@ function schedule(rows: TrainingListRow[], todayWd: number) {
 
 export function MyTrainingsPage() {
   const { profile, isPreparador, isManagement } = useAuth()
-  const [tab, setTab] = useState<Tab>(isManagement ? 'jogadores' : 'meus')
+  const [search] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(
+    isManagement && !search.has('novo') ? 'jogadores' : 'meus',
+  )
 
   if (!profile) {
     return (
@@ -111,52 +125,153 @@ export function MyTrainingsPage() {
       ) : isPreparador && tab === 'catalogo' ? (
         <CoachTrainingCatalog />
       ) : (
-        <OwnTrainings uid={profile.uid} />
+        <OwnTrainings profile={profile} />
       )}
     </div>
   )
 }
 
-function OwnTrainings({ uid }: { uid: string }) {
+function OwnTrainings({ profile }: { profile: UserProfile }) {
+  const uid = profile.uid
+  const [search, setSearch] = useSearchParams()
+  const creating = search.get('novo')
+  const open = (what: 'treino' | 'exercicio') => setSearch({ novo: what })
+  const close = () => setSearch({}, { replace: true })
+
   const [rows, setRows] = useState<TrainingListRow[] | null>(null)
+  const [free, setFree] = useState<TrainingCompletion[]>([])
   const [err, setErr] = useState<string | null>(null)
+  const [ok, setOk] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(
+    () =>
+      Promise.all([listTrainingsForUser(uid), listCompletionsForUser(uid)])
+        .then(([trainings, completions]) => {
+          setRows(buildRows(trainings, completions))
+          setFree(completions.filter(isFreeExercise))
+        })
+        .catch((e) => setErr(friendlyError(e, 'Erro ao carregar treinos.'))),
+    [uid],
+  )
 
   useEffect(() => {
-    let alive = true
-    Promise.all([listTrainingsForUser(uid), listCompletionsForUser(uid)])
-      .then(([trainings, completions]) => {
-        if (alive) setRows(buildRows(trainings, completions))
-      })
-      .catch((e) => {
-        if (alive) setErr(friendlyError(e, 'Erro ao carregar treinos.'))
-      })
-    return () => {
-      alive = false
+    void load()
+  }, [load])
+
+  async function createTraining(values: TrainingInput) {
+    const now = Date.now()
+    await addTraining({
+      ...values,
+      userId: uid,
+      createdBy: uid,
+      scheduledAt: now,
+      weekday: weekdayFromMs(now),
+      dateKey: dateKeyFromMs(now),
+    })
+    close()
+    setOk('Treino criado.')
+    await load()
+  }
+
+  async function removeFree(item: TrainingCompletion) {
+    setErr(null)
+    setOk(null)
+    setBusy(true)
+    try {
+      await deleteFreeExercise(item, profile.displayName)
+      await load()
+    } catch (e) {
+      setErr(friendlyError(e, 'Não foi possível excluir o registro.'))
+    } finally {
+      setBusy(false)
     }
-  }, [uid])
+  }
 
-  const todayWd = new Date().getDay()
-  const plan = useMemo(() => schedule(rows ?? [], todayWd), [rows, todayWd])
-
-  if (err) {
+  if (creating === 'treino') {
+    return <OwnTrainingForm onSubmit={createTraining} onCancel={close} />
+  }
+  if (creating === 'exercicio') {
     return (
-      <p className="error-text" role="alert">
-        {err}
-      </p>
+      <FreeExerciseForm
+        profile={profile}
+        onCancel={close}
+        onSaved={() => {
+          close()
+          setOk('Exercício registrado.')
+          void load()
+        }}
+      />
     )
   }
-  if (!rows) return <p className="muted">Carregando treinos…</p>
-  if (rows.length === 0) {
-    return (
-      <div className="empty-state card">
-        <h3 className="empty-state-title">Nenhum treino prescrito</h3>
-        <p className="muted small">
-          Quando o preparador definir treinos para você, eles aparecerão aqui
-          com exercício, dias, séries e objetivo.
-        </p>
+
+  return (
+    <div className="stack-lg">
+      <div className="own-actions">
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            setOk(null)
+            open('exercicio')
+          }}
+        >
+          Registrar exercício
+        </button>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() => {
+            setOk(null)
+            open('treino')
+          }}
+        >
+          Montar meu treino
+        </button>
       </div>
-    )
-  }
+
+      {(err || ok) && (
+        <p
+          className={err ? 'flash error-text' : 'flash'}
+          role={err ? 'alert' : 'status'}
+        >
+          {err ?? ok}
+        </p>
+      )}
+
+      {rows == null ? (
+        !err && <p className="muted">Carregando treinos…</p>
+      ) : rows.length === 0 ? (
+        <div className="empty-state card">
+          <h3 className="empty-state-title">Nenhum treino ainda</h3>
+          <p className="muted small">
+            Os treinos do preparador aparecem aqui. Você também pode montar o
+            seu.
+          </p>
+        </div>
+      ) : (
+        <TrainingSchedule rows={rows} />
+      )}
+
+      {free.length > 0 && (
+        <section aria-labelledby="avulsos-heading" className="stack">
+          <h3 id="avulsos-heading" className="training-section-title">
+            Exercícios avulsos
+          </h3>
+          <FreeExerciseList
+            items={free}
+            busy={busy}
+            onDelete={(c) => void removeFree(c)}
+          />
+        </section>
+      )}
+    </div>
+  )
+}
+
+function TrainingSchedule({ rows }: { rows: TrainingListRow[] }) {
+  const todayWd = new Date().getDay()
+  const plan = useMemo(() => schedule(rows, todayWd), [rows, todayWd])
 
   return (
     <div className="my-trainings-sections stack-lg">

@@ -15,16 +15,7 @@ import {
 } from '../utils/trainingForm'
 import { ExerciseSearchSelect } from './ExerciseSearchSelect'
 import { Select } from './Select'
-
-const WD_LABELS: { d: number; label: string }[] = [
-  { d: 0, label: 'Dom' },
-  { d: 1, label: 'Seg' },
-  { d: 2, label: 'Ter' },
-  { d: 3, label: 'Qua' },
-  { d: 4, label: 'Qui' },
-  { d: 5, label: 'Sex' },
-  { d: 6, label: 'Sáb' },
-]
+import { WeekdayPicker } from './WeekdayPicker'
 
 const RX_MODE_OPTIONS: { value: PrescriptionMode; label: string }[] = [
   { value: 'reps_load', label: 'Repetições + carga' },
@@ -185,21 +176,11 @@ export function TrainingForm({
         />
       </label>
 
-      <fieldset className="field">
-        <legend>Dias da semana em que o atleta treina</legend>
-        <div className="chips">
-          {WD_LABELS.map(({ d, label }) => (
-            <label key={d} className="chip">
-              <input
-                type="checkbox"
-                checked={f.weekdays.includes(d)}
-                onChange={() => set('weekdays', toggle(f.weekdays, d))}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <WeekdayPicker
+        legend="Dias da semana em que o atleta treina"
+        value={f.weekdays}
+        onChange={(days) => set('weekdays', days)}
+      />
 
       <label className="field">
         <span>Notas extras (opcional)</span>

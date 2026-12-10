@@ -11,6 +11,7 @@ import {
 import { startOfWeekMonday, weekDays } from './dates'
 import { friendlyError } from './errors'
 import { hasInvalidDecimal, parseDecimal } from './numbers'
+import { cleanExercises, exerciseSummary, isFreeExercise, isSelfMade, parseExercises } from './ownTraining'
 import { EMPTY_TRAINING_FORM, fieldsFromTraining, valuesFromFields } from './trainingForm'
 
 const at = (y: number, m: number, d: number, h = 12) =>
@@ -188,5 +189,34 @@ describe('erros', () => {
   it('traduz códigos e nunca mostra texto técnico', () => {
     expect(friendlyError({ code: 'auth/wrong-password' }, 'x')).toBe('E-mail ou senha incorretos.')
     expect(friendlyError(new Error('Firebase: boom'), 'Falhou.')).toBe('Falhou.')
+  })
+})
+
+describe('treino do atleta', () => {
+  it('distingue treino próprio de prescrito', () => {
+    expect(isSelfMade(training({ createdBy: 'u' }))).toBe(true)
+    expect(isSelfMade(training({}))).toBe(false)
+  })
+  it('descarta linhas vazias e resume o exercício', () => {
+    const list = cleanExercises([
+      { name: ' Supino ', sets: '4', reps: '10', load: '40 kg' },
+      { name: '  ', sets: '4', reps: '', load: '' },
+    ])
+    expect(list).toHaveLength(1)
+    expect(exerciseSummary(list[0])).toBe('4 × 10 · 40 kg')
+    expect(exerciseSummary({ name: 'Prancha', sets: '', reps: '30 s', load: '' })).toBe('30 s')
+  })
+  it('tolera dados malformados', () => {
+    expect(parseExercises('x')).toBeUndefined()
+    expect(parseExercises([null, {}, { name: 'Corrida' }])).toEqual([
+      { name: 'Corrida', sets: '', reps: '', load: '' },
+    ])
+  })
+  it('exercício avulso vale pontos no dia em que foi feito', () => {
+    const free = completion({ trainingId: 'avulso', title: 'Corrida' })
+    expect(isFreeExercise(free)).toBe(true)
+    expect(dailyPointsFor([free], '2026-12-09')).toBe(5)
+    expect(dailyPointsFor([{ ...free, mediaUrls: ['x'] }], '2026-12-09')).toBe(10)
+    expect(dailyPointsFor([free], '2026-12-10')).toBe(0)
   })
 })

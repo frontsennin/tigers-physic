@@ -150,7 +150,7 @@ function Dashboard({ profile }: { profile: UserProfile }) {
             ? 'Registre análises e monte treinos alinhados às necessidades de cada atleta.'
             : isManagement
               ? 'Acompanhe evolução e treinos do elenco.'
-              : 'Veja seus treinos e evolução física definidos pelo preparador.'}
+              : 'Siga os treinos do preparador e monte os seus.'}
         </p>
       </header>
 
@@ -175,6 +175,17 @@ function Dashboard({ profile }: { profile: UserProfile }) {
           Perfil
         </Link>
       </nav>
+
+      {!isManagement && (
+        <div className="own-actions">
+          <Link className="btn-primary" to="/treinos?novo=exercicio">
+            Registrar exercício
+          </Link>
+          <Link className="btn-ghost" to="/treinos?novo=treino">
+            Montar meu treino
+          </Link>
+        </div>
+      )}
 
       <section className="stack-lg">
         <Link className="card stack dash-card-link" to="/treinos">

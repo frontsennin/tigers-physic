@@ -10,6 +10,12 @@
 - Secções **Treino do dia** (hoje ∈ `trainingWeekdays`) e **Próximos treinos**, pela próxima ocorrência.
 - Cards de “hoje” com estilo destacado (CSS `training-schedule-section--today`, `training-row--today-highlight`).
 
+## Treino do próprio atleta
+
+- **Montar meu treino** (`/treinos?novo=treino`): nome, dias e lista de exercícios. Grava em `trainings` com `createdBy == userId`; o atleta edita e exclui no detalhe e pode dar o check em qualquer dia.
+- **Registrar exercício** (`/treinos?novo=exercicio`): exercício avulso com data e foto opcional. Grava em `trainingCompletions` com `trainingId: 'avulso'`.
+- Os dois valem pontos no ranking (no próprio dia), mas não entram na aderência, que mede só o prescrito. A comissão vê ambos.
+
 ## Treinos — comissão (`/treinos`)
 
 - Aba **Atletas**: semana de cada atleta, com aderência (feitos ÷ previstos até agora).

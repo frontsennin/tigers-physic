@@ -7,6 +7,8 @@ import {
 } from '../types/models'
 import { trainingWeekdaysOf } from '../utils/completions'
 import { isImageUrl } from '../utils/media'
+import { isSelfMade } from '../utils/ownTraining'
+import { ExerciseList } from './ExerciseList'
 
 export type TrainingListRow = {
   training: Training
@@ -81,12 +83,15 @@ export function TrainingListCard({
               {d.trim()}
             </span>
           ))}
+          {isSelfMade(t) && <span className="pill pill-soft">Meu treino</span>}
           <span className="training-card-meta-hint">
             {weekDone} de {weekTotal} nesta semana
           </span>
         </div>
 
-        {rx ? (
+        {t.exercises ? (
+          <ExerciseList exercises={t.exercises} />
+        ) : rx ? (
           <>
             {stats.length > 0 && (
               <div className="training-card-stats" aria-label="Resumo do treino">

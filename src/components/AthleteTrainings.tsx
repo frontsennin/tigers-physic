@@ -4,13 +4,20 @@ import { weekdaysToShort } from '../data/workoutCatalog'
 import {
   addTraining,
   deleteTraining,
+  listCompletionsForUser,
   listTrainingsForUser,
   listTrainingTemplatesForCoach,
   updateTraining,
+  type TrainingInput,
 } from '../services/db'
-import type { Training, TrainingTemplate } from '../types/models'
+import type {
+  Training,
+  TrainingCompletion,
+  TrainingTemplate,
+} from '../types/models'
 import { dateKeyFromMs, weekdayFromMs } from '../utils/dates'
 import { friendlyError } from '../utils/errors'
+import { isFreeExercise, isSelfMade } from '../utils/ownTraining'
 import {
   EMPTY_TRAINING_FORM,
   fieldsFromTraining,
@@ -19,6 +26,8 @@ import {
   type TrainingFormValues,
 } from '../utils/trainingForm'
 import { ConfirmButton } from './ConfirmButton'
+import { FreeExerciseList } from './FreeExerciseList'
+import { OwnTrainingForm } from './OwnTrainingForm'
 import { TrainingForm } from './TrainingForm'
 
 type Editor =
@@ -34,6 +43,7 @@ export function AthleteTrainings({
   coachUid: string | null
 }) {
   const [list, setList] = useState<Training[] | null>(null)
+  const [free, setFree] = useState<TrainingCompletion[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -41,8 +51,11 @@ export function AthleteTrainings({
 
   const load = useCallback(
     () =>
-      listTrainingsForUser(uid)
-        .then(setList)
+      Promise.all([listTrainingsForUser(uid), listCompletionsForUser(uid)])
+        .then(([trainings, completions]) => {
+          setList(trainings)
+          setFree(completions.filter(isFreeExercise))
+        })
         .catch((e) => setErr(friendlyError(e, 'Erro ao carregar treinos.'))),
     [uid],
   )
@@ -64,6 +77,12 @@ export function AthleteTrainings({
     })
     setEditor(null)
     setCatalogOpen(false)
+    await load()
+  }
+
+  async function saveEdit(id: string, values: TrainingInput) {
+    await updateTraining(id, values)
+    setEditor(null)
     await load()
   }
 
@@ -154,17 +173,21 @@ export function AthleteTrainings({
           {list.map((t) =>
             editor?.kind === 'edit' && editor.training.id === t.id ? (
               <li key={t.id}>
-                <TrainingForm
-                  title="Editar treino"
-                  submitLabel="Salvar alterações"
-                  initial={fieldsFromTraining(t)}
-                  onSubmit={async (values) => {
-                    await updateTraining(t.id, values)
-                    setEditor(null)
-                    await load()
-                  }}
-                  onCancel={() => setEditor(null)}
-                />
+                {t.exercises ? (
+                  <OwnTrainingForm
+                    initial={t}
+                    onSubmit={(values) => saveEdit(t.id, values)}
+                    onCancel={() => setEditor(null)}
+                  />
+                ) : (
+                  <TrainingForm
+                    title="Editar treino"
+                    submitLabel="Salvar alterações"
+                    initial={fieldsFromTraining(t)}
+                    onSubmit={(values) => saveEdit(t.id, values)}
+                    onCancel={() => setEditor(null)}
+                  />
+                )}
               </li>
             ) : (
               <li key={t.id} className="training-item stack">
@@ -173,6 +196,7 @@ export function AthleteTrainings({
                     <strong>{t.title}</strong>
                     <div className="muted small">
                       {weekdaysToShort(t.trainingWeekdays ?? [t.weekday])}
+                      {isSelfMade(t) ? ' · montado pelo atleta' : ''}
                     </div>
                   </div>
                   <span className="chev">›</span>
@@ -205,6 +229,13 @@ export function AthleteTrainings({
             ),
           )}
         </ul>
+      )}
+
+      {free.length > 0 && (
+        <>
+          <h3>Exercícios avulsos</h3>
+          <FreeExerciseList items={free} />
+        </>
       )}
     </section>
   )

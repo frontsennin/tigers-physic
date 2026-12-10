@@ -44,6 +44,7 @@ Convenção: timestamps no Firestore como `serverTimestamp()` ou `Timestamp`; o 
 | `createdAt` | timestamp | |
 | `presetId` | string | Opcional — id do preset do catálogo |
 | `prescription` | map | Opcional — ver tipo `TrainingPrescription` em `models.ts` (modo, séries, reps, carga, dias sugeridos, descanso, RPE, equipamento, notas) |
+| `exercises` | array de maps | Só em treinos montados pelo atleta: `{ name, sets, reps, load }` (strings) |
 
 **Importante:** não gravar chaves com valor `undefined` dentro de `prescription` (o `addTraining` passa o payload por `omitUndefinedDeep`).
 
@@ -60,6 +61,8 @@ Uma execução por treino **por dia**. Leitura: `listCompletionsForUser` / `list
 | `mediaUrls` | array de strings | URLs do Storage |
 | `athleteNotes` | string ou null | |
 | `updatedAt` | timestamp | |
+
+**Exercícios avulsos** têm id `avulso_userId_{aleatório}`, `trainingId: 'avulso'` e os campos `title` (o que fez) e `details` (quanto).
 
 **Documentos antigos** têm id `trainingId_userId`, sem `dateKey`: o dia é deduzido de `completedAt` (ou `updatedAt`) em `resolveCompletionDateKey`.
 

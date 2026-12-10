@@ -133,13 +133,22 @@ service cloud.firestore {
     }
 
     match /trainings/{id} {
+      // Treino montado pelo próprio atleta, para ele mesmo.
+      function isSelfMade(data) {
+        return signedIn() &&
+          data.userId == request.auth.uid &&
+          data.createdBy == request.auth.uid;
+      }
+
       allow read: if signedIn() && (
         resource.data.userId == request.auth.uid || isManagement()
       );
-      allow create: if isPreparador() &&
-        request.resource.data.createdBy == request.auth.uid;
-      allow update: if (isPreparador() || isAdmin()) && keepsOwnership();
-      allow delete: if isPreparador() || isAdmin();
+      allow create: if isSelfMade(request.resource.data) || (
+        isPreparador() && request.resource.data.createdBy == request.auth.uid
+      );
+      allow update: if keepsOwnership() &&
+        (isSelfMade(resource.data) || isPreparador() || isAdmin());
+      allow delete: if isSelfMade(resource.data) || isPreparador() || isAdmin();
     }
 
     match /trainingTemplates/{id} {
@@ -159,7 +168,7 @@ service cloud.firestore {
         isManagement()
       );
 
-      // O id pertence ao próprio atleta e o treino foi prescrito para ele.
+      // O id pertence ao próprio atleta e o treino é dele.
       // Com data: {treino}_{atleta}_{yyyy-MM-dd}; sem data: versões antigas.
       function isOwnCompletion() {
         let d = request.resource.data;
@@ -169,10 +178,30 @@ service cloud.firestore {
           get(/databases/$(database)/documents/trainings/$(d.trainingId)).data.userId == request.auth.uid;
       }
 
-      allow create: if signedIn() && isOwnCompletion();
+      // Exercício avulso, sem treino: avulso_{atleta}_{id aleatório}
+      function isFreeExercise() {
+        let d = request.resource.data;
+        return d.trainingId == 'avulso' &&
+          d.userId == request.auth.uid &&
+          id.matches('avulso_' + request.auth.uid + '_[A-Za-z0-9]+') &&
+          d.title is string &&
+          d.title.size() > 0 &&
+          d.title.size() <= 120 &&
+          d.dateKey.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+      }
+
+      function isValidWrite() {
+        return isFreeExercise() || isOwnCompletion();
+      }
+
+      allow create: if signedIn() && isValidWrite();
       allow update: if signedIn() &&
         resource.data.userId == request.auth.uid &&
-        isOwnCompletion();
+        isValidWrite();
+      // Só exercícios avulsos podem ser apagados pelo atleta.
+      allow delete: if signedIn() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.trainingId == 'avulso';
     }
 
     match /dailyPoints/{id} {

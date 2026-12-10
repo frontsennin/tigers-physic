@@ -25,6 +25,7 @@ Definido em `src/types/models.ts`, aplicado em `getProfile`, `listProfiles` e no
 | Área de gestão | `ManagementRoute` — só `isManagementRole` | `isManagement()`, `isPreparador()`, etc. |
 | Ler treinos/análises de outro | Rotas + verificações nas páginas | `userId == auth.uid` ou gestão |
 | Editar / excluir análise e treino | Preparador na UI | `isPreparador()` ou admin, sem trocar dono nem autoria |
+| Montar o próprio treino | Qualquer papel, em «Meus treinos» | `userId == createdBy == auth.uid` |
 | Criar análise / treino | Preparador na UI | `create` exige `isPreparador()` e `createdBy == auth.uid` |
 
 A app **não substitui** as regras: qualquer buraco na UI continua protegido pelo servidor.

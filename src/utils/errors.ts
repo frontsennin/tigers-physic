@@ -32,6 +32,8 @@ const MESSAGES: Record<string, string> = {
   'permission-denied': 'Você não tem permissão para esta ação.',
   'storage/unauthorized':
     'Envio não permitido. Use foto ou vídeo de até 100 MB.',
+  'storage/retry-limit-exceeded':
+    'O envio demorou demais. Verifique a internet e tente novamente.',
   unavailable: 'Sem conexão com o servidor. Tente novamente.',
 }
 

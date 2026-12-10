@@ -81,8 +81,8 @@ export function RankingPage() {
       </Link>
       <h2>Ranking da semana</h2>
       <p className="muted">
-        Pontos por <strong>dia</strong>: 5 ao marcar “treinei” + 5 se houver
-        mídia (total 10).
+        Pontos por <strong>dia</strong>: 5 por treinar (treino marcado ou
+        exercício avulso) + 5 se houver foto ou vídeo.
       </p>
       <p className="muted small">
         De {formatDateKey(startKey)} a {formatDateKey(endKey)}

@@ -243,6 +243,17 @@ export type TrainingPrescription = {
   coachNotesExtra?: string
 }
 
+/** Exercício de um treino montado pelo atleta (campos vazios = não informado). */
+export type TrainingExercise = {
+  name: string
+  sets: string
+  reps: string
+  load: string
+}
+
+/** `trainingId` das execuções que não pertencem a nenhum treino. */
+export const FREE_EXERCISE_TRAINING_ID = 'avulso'
+
 export type Training = {
   id: string
   userId: string
@@ -263,6 +274,8 @@ export type Training = {
   /** id do preset do catálogo, se aplicável */
   presetId?: string
   prescription?: TrainingPrescription
+  /** Presente nos treinos montados pelo atleta. */
+  exercises?: TrainingExercise[]
 }
 
 /** Modelo de treino criado pelo preparador (catálogo) */
@@ -290,6 +303,9 @@ export type TrainingCompletion = {
   /** Texto livre do atleta sobre a execução (dor, lesão, percepção, etc.) */
   athleteNotes: string | null
   updatedAt: number
+  /** Só em exercícios avulsos: o que foi feito e quanto. */
+  title?: string
+  details?: string
 }
 
 /** Pontos diários do atleta (gamificação). */

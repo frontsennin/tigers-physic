@@ -9,6 +9,8 @@ type Props = {
   onChangeName: (name: string) => void
   onSelectPreset: (preset: WorkoutPreset) => void
   disabled?: boolean
+  label?: string
+  placeholder?: string
 }
 
 export function ExerciseSearchSelect({
@@ -16,6 +18,8 @@ export function ExerciseSearchSelect({
   onChangeName,
   onSelectPreset,
   disabled,
+  label = 'Exercício',
+  placeholder = 'Buscar no catálogo ou digite o nome do exercício',
 }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -42,7 +46,7 @@ export function ExerciseSearchSelect({
   return (
     <div className="exercise-combobox" ref={rootRef}>
       <label className="field">
-        <span>EXERCÍCIO</span>
+        <span>{label}</span>
         <input
           disabled={disabled}
           value={value}
@@ -51,7 +55,7 @@ export function ExerciseSearchSelect({
             setOpen(true)
           }}
           onFocus={() => setOpen(true)}
-          placeholder="Buscar no catálogo ou digite o nome do exercício"
+          placeholder={placeholder}
           autoComplete="off"
           aria-autocomplete="list"
           aria-expanded={open}

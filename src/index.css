@@ -2210,3 +2210,73 @@ h4 {
   background: var(--bg-elev);
   font-size: 14px;
 }
+
+/* Treino montado pelo atleta e exercícios avulsos */
+.own-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.own-actions > * {
+  padding: 12px 10px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.own-actions > a:hover {
+  text-decoration: none;
+}
+
+.own-actions > .btn-primary {
+  color: #1a0b00;
+}
+
+.exercise-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.exercise-row {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.exercise-row-fields {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1.4fr;
+  gap: 8px;
+}
+
+.exercise-row-fields input {
+  min-width: 0;
+  width: 100%;
+}
+
+.exercise-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.exercise-list li {
+  padding: 3px 0;
+}
+
+.exercise-list li > span:first-child {
+  margin-right: 8px;
+}
+
+fieldset.field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.field legend {
+  padding: 0;
+  margin-bottom: 6px;
+}

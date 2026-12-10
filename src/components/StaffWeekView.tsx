@@ -15,6 +15,7 @@ import {
 } from '../utils/completions'
 import { todayKey, weekDays } from '../utils/dates'
 import { friendlyError } from '../utils/errors'
+import { isFreeExercise, isSelfMade } from '../utils/ownTraining'
 
 const WD_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
@@ -114,9 +115,17 @@ function PlayerWeek({
   days: Day[]
   now: Date
 }) {
-  const { done, due } = weekAdherence(player.trainings, player.completions, now)
+  // A aderência mede só o que o preparador prescreveu.
+  const prescribed = player.trainings.filter((t) => !isSelfMade(t))
+  const { done, due } = weekAdherence(prescribed, player.completions, now)
   const pct = due > 0 ? Math.round((done / due) * 100) : null
   const today = todayKey()
+  const free = player.completions.filter(
+    (c) =>
+      isFreeExercise(c) &&
+      c.dateKey >= days[0].dateKey &&
+      c.dateKey <= days[6].dateKey,
+  )
 
   return (
     <div className="card stack">
@@ -124,7 +133,7 @@ function PlayerWeek({
         <Link to={`/atletas/${player.uid}?tab=treinos`}>
           <strong>{player.displayName}</strong>
         </Link>
-        {player.trainings.length > 0 && (
+        {prescribed.length > 0 && (
           <span className="small">
             {pct == null ? (
               <span className="muted">Nada previsto até agora</span>
@@ -205,6 +214,7 @@ function PlayerWeek({
                         </Link>
                         <div className="muted small">
                           {weekdaysToShort(trainingWeekdaysOf(t))}
+                          {isSelfMade(t) ? ' · montado pelo atleta' : ''}
                           {week.some((c) => c.athleteNotes)
                             ? ' · com observação'
                             : ''}
@@ -219,7 +229,7 @@ function PlayerWeek({
                         <DayCell
                           day={d}
                           today={today}
-                          scheduled={isScheduledOn(t, d)}
+                          scheduled={!isSelfMade(t) && isScheduledOn(t, d)}
                           done={Boolean(
                             findCompletion(player.completions, t.id, d.dateKey)
                               ?.completed,
@@ -233,6 +243,18 @@ function PlayerWeek({
             </tbody>
           </table>
         </div>
+      )}
+
+      {free.length > 0 && (
+        <p className="muted small">
+          <strong>Avulsos na semana:</strong>{' '}
+          {free
+            .map(
+              (c) =>
+                `${c.title || 'Exercício'} (${c.dateKey.slice(8)}/${c.dateKey.slice(5, 7)}${c.mediaUrls.length ? ', com foto' : ''})`,
+            )
+            .join(' · ')}
+        </p>
       )}
     </div>
   )

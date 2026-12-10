@@ -1,12 +1,17 @@
 import { type ChangeEvent, useEffect, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { ConfirmButton } from '../components/ConfirmButton'
+import { ExerciseList } from '../components/ExerciseList'
 import { MediaGrid } from '../components/MediaGrid'
+import { OwnTrainingForm } from '../components/OwnTrainingForm'
 import { useAuth } from '../contexts/useAuth'
 import { modeLabel, weekdaysToShort } from '../data/workoutCatalog'
 import {
+  deleteTraining,
   getTraining,
   listCompletionsForTraining,
   saveCompletion,
+  updateTraining,
 } from '../services/db'
 import { uploadTrainingEvidence } from '../services/storage'
 import {
@@ -22,6 +27,7 @@ import {
   todayKey,
 } from '../utils/dates'
 import { friendlyError } from '../utils/errors'
+import { isSelfMade } from '../utils/ownTraining'
 
 type Loaded = { training: Training; completions: TrainingCompletion[] }
 
@@ -89,12 +95,15 @@ export function TrainingDetailPage() {
 }
 
 function TrainingDetail({
-  training: tr,
+  training: initialTraining,
   completions: initialCompletions,
   isOwner,
 }: Loaded & { isOwner: boolean }) {
   const today = todayKey()
   const { profile } = useAuth()
+  const navigate = useNavigate()
+  const [tr, setTr] = useState(initialTraining)
+  const [editing, setEditing] = useState(false)
   const [completions, setCompletions] = useState(initialCompletions)
   const current = findCompletion(completions, tr.id, today)
   const [notes, setNotes] = useState(current?.athleteNotes ?? '')
@@ -104,7 +113,9 @@ function TrainingDetail({
   const completed = current?.completed ?? false
   const mediaUrls = current?.mediaUrls ?? []
   const scheduledToday = canMarkTrainingFromPlan(tr)
-  const canEdit = isOwner && scheduledToday
+  // O treino do próprio atleta pode ser feito em qualquer dia.
+  const ownTraining = isOwner && isSelfMade(tr)
+  const canEdit = isOwner && (scheduledToday || ownTraining)
   const history = completions
     .filter(
       (c) =>
@@ -197,6 +208,34 @@ function TrainingDetail({
     void save({}, 'Não foi possível salvar as observações.')
   }
 
+  async function removeTraining() {
+    setBusy(true)
+    setErr(null)
+    try {
+      await deleteTraining(tr.id)
+      navigate('/treinos', { replace: true })
+    } catch (e) {
+      setErr(friendlyError(e, 'Não foi possível excluir o treino.'))
+      setBusy(false)
+    }
+  }
+
+  if (editing) {
+    return (
+      <div className="page-padding">
+        <OwnTrainingForm
+          initial={tr}
+          onCancel={() => setEditing(false)}
+          onSubmit={async (values) => {
+            await updateTraining(tr.id, values)
+            setTr({ ...tr, ...values })
+            setEditing(false)
+          }}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="page-padding stack-lg">
       <TrainingHeader
@@ -204,6 +243,34 @@ function TrainingDetail({
         backTo={isOwner ? '/treinos' : `/atletas/${tr.userId}?tab=treinos`}
         backLabel={isOwner ? 'Voltar aos treinos' : 'Voltar ao atleta'}
       />
+
+      {ownTraining && (
+        <div className="btn-row">
+          {tr.exercises && (
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={busy}
+              onClick={() => setEditing(true)}
+            >
+              Editar treino
+            </button>
+          )}
+          <ConfirmButton
+            label="Excluir treino"
+            confirmLabel="Excluir mesmo?"
+            disabled={busy}
+            onConfirm={() => void removeTraining()}
+          />
+        </div>
+      )}
+
+      {tr.exercises && (
+        <div className="card stack">
+          <h3>Exercícios</h3>
+          <ExerciseList exercises={tr.exercises} />
+        </div>
+      )}
 
       <Prescription training={tr} />
 
@@ -221,13 +288,13 @@ function TrainingDetail({
         <h3>Execução de hoje</h3>
         {isOwner ? (
           <>
-            {!scheduledToday && (
+            {!canEdit && (
               <p className="muted small">
                 Este treino não está previsto para hoje. O check fica disponível
                 nos dias prescritos.
               </p>
             )}
-            {scheduledToday && (
+            {canEdit && (
               <div className="toggle-row">
                 <label className="toggle">
                   <input

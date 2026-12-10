@@ -50,6 +50,8 @@ export function getDb(): Firestore {
 export function getFirebaseStorage(): FirebaseStorage {
   if (storage) return storage
   storage = getStorage(getFirebaseApp())
+  // Limite para novas tentativas (o padrão é 10 min); não corta envio lento em andamento.
+  storage.maxUploadRetryTime = 60_000
   if (useEmulators) connectStorageEmulator(storage, '127.0.0.1', 9199)
   return storage
 }
